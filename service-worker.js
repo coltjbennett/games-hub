@@ -64,6 +64,7 @@ const CORE = [
   "./games/megalith.html",
   "./games/pixel-ops.html",
   "./games/warzone.html",
+  "./games/trailsmith.html",
   "./games.html",
   "./index.html",
   "./links.txt",
