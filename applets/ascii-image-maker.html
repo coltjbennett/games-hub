@@ -1,0 +1,709 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ASCII Image Converter</title>
+
+<style>
+* {
+    box-sizing: border-box;
+}
+
+body {
+    margin: 0;
+    padding: 24px;
+    background: #151515;
+    color: #eee;
+    font-family: Arial, sans-serif;
+}
+
+main {
+    max-width: 1100px;
+    margin: auto;
+}
+
+h1 {
+    margin-top: 0;
+}
+
+.panel {
+    background: #222;
+    border: 1px solid #383838;
+    border-radius: 10px;
+    padding: 18px;
+    margin-bottom: 18px;
+}
+
+#dropZone {
+    border: 2px dashed #666;
+    border-radius: 8px;
+    padding: 45px 15px;
+    text-align: center;
+    cursor: pointer;
+    transition: 0.2s;
+}
+
+#dropZone:hover,
+#dropZone.dragover {
+    border-color: #aaa;
+    background: #303030;
+}
+
+input, select, button {
+    font: inherit;
+}
+
+input[type="number"],
+select,
+input[type="text"] {
+    background: #151515;
+    color: white;
+    border: 1px solid #555;
+    border-radius: 5px;
+    padding: 8px;
+    max-width: 100%;
+}
+
+input[type="range"] {
+    width: 100%;
+    accent-color: #aaa;
+}
+
+.controls {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+    gap: 18px;
+}
+
+.control label {
+    display: block;
+    margin-bottom: 8px;
+    font-size: 14px;
+    color: #ccc;
+}
+
+.value {
+    color: #aaa;
+    float: right;
+}
+
+button {
+    background: #444;
+    color: white;
+    border: 1px solid #666;
+    padding: 10px 16px;
+    border-radius: 6px;
+    cursor: pointer;
+}
+
+button:hover {
+    background: #555;
+}
+
+button:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
+}
+
+.actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    margin-top: 16px;
+}
+
+#preview {
+    display: block;
+    max-width: 100%;
+    max-height: 350px;
+    margin: 15px auto 0;
+    object-fit: contain;
+}
+
+#outputContainer {
+    width: 100%;
+    max-height: 75vh;
+    overflow: auto;
+    background: #0b0b0b;
+    border: 1px solid #444;
+    border-radius: 6px;
+}
+
+#output {
+    display: block;
+    width: max-content;
+    min-width: 100%;
+    margin: 0;
+    padding: 15px;
+    color: #eee;
+    font-family: monospace;
+    font-size: var(--output-font-size, 7px);
+    line-height: 1;
+    white-space: pre;
+    tab-size: 1;
+}
+
+#status {
+    color: #aaa;
+    font-size: 13px;
+    margin-top: 12px;
+}
+
+.hidden {
+    display: none !important;
+}
+
+.checkbox-label {
+    display: flex !important;
+    align-items: center;
+    gap: 8px;
+}
+
+.checkbox-label input {
+    margin: 0;
+}
+
+#colorModeControl {
+    grid-column: 1 / -1;
+}
+
+#outputContainer.colored {
+    background: #080808;
+}
+</style>
+</head>
+
+<body>
+<main>
+    <h1>ASCII Image Converter</h1>
+    <p>Convert any image into text-based ASCII art.</p>
+
+    <div class="panel">
+        <div id="dropZone">
+            <strong>Drop an image here</strong>
+            <p>or click to browse your files</p>
+            <input type="file" id="fileInput" accept="image/*" hidden>
+        </div>
+
+        <img id="preview" class="hidden" alt="Uploaded image preview">
+        <p id="fileInfo"></p>
+    </div>
+
+    <div class="panel">
+        <h3>Conversion settings</h3>
+
+        <div class="controls">
+
+            <div class="control">
+                <label for="width">Output width (characters)</label>
+                <input type="number" id="width" min="1" max="2000" value="120">
+            </div>
+
+            <div class="control">
+                <label for="palette">Character palette</label>
+                <select id="palette">
+                    <option value="standard">Standard</option>
+                    <option value="detailed">Detailed</option>
+                    <option value="simple">Simple</option>
+                    <option value="binary">Binary</option>
+                    <option value="blocks">Block characters</option>
+                    <option value="custom">Custom</option>
+                </select>
+            </div>
+
+            <div class="control" id="customControl" style="display:none">
+                <label for="custom">Custom characters (dark → light)</label>
+                <input type="text" id="custom" value="@%#*+=-:. ">
+            </div>
+
+            <div class="control" id="colorModeControl">
+                <label for="colorMode">Output color</label>
+                <select id="colorMode">
+                    <option value="grayscale">Grayscale</option>
+                    <option value="color">Full color (original RGB)</option>
+                </select>
+            </div>
+
+            <div class="control">
+                <label>
+                    Brightness
+                    <span class="value" id="brightnessValue">0</span>
+                </label>
+                <input type="range" id="brightness" min="-100" max="100" value="0">
+            </div>
+
+            <div class="control">
+                <label>
+                    Contrast
+                    <span class="value" id="contrastValue">100</span>
+                </label>
+                <input type="range" id="contrast" min="0" max="200" value="100">
+            </div>
+
+            <div class="control">
+                <label class="checkbox-label">
+                    <input type="checkbox" id="invert">
+                    Invert brightness
+                </label>
+            </div>
+
+            <div class="control">
+                <label class="checkbox-label">
+                    <input type="checkbox" id="aspect" checked>
+                    Character aspect correction
+                </label>
+            </div>
+
+        </div>
+
+        <div class="actions">
+            <button id="convert" disabled>Convert image</button>
+            <button id="copy" disabled>Copy ASCII</button>
+            <button id="copyColored" disabled>Copy colored HTML</button>
+            <button id="download" disabled>Download .txt</button>
+            <button id="downloadHTML" disabled>Download colored .html</button>
+        </div>
+    </div>
+
+    <div class="panel">
+        <h3>ASCII Output</h3>
+        <div id="status">Upload an image to begin.</div>
+
+        <div id="outputContainer">
+            <pre id="output"></pre>
+        </div>
+    </div>
+</main>
+
+<canvas id="canvas" class="hidden"></canvas>
+
+<script>
+const $ = id => document.getElementById(id);
+
+const fileInput = $("fileInput");
+const dropZone = $("dropZone");
+const preview = $("preview");
+const canvas = $("canvas");
+const output = $("output");
+const outputContainer = $("outputContainer");
+
+const ctx = canvas.getContext("2d", {
+    willReadFrequently: true
+});
+
+let image = null;
+let ascii = "";
+let coloredHTML = "";
+let currentWidth = 120;
+let currentHeight = 0;
+
+const palettes = {
+    standard: "@%#*+=-:. ",
+    detailed: "$@B%8&WM#*oahkbdpqwmZO0QLCJUYXzcvunxrjft/|()1{}[]?-_+~<>i!lI;:,\"^`'. ",
+    simple: "#*:. ",
+    binary: "10",
+    blocks: "█▓▒░ ",
+    custom: null
+};
+
+// IMAGE LOADING
+
+function loadImage(file) {
+    if (!file || !file.type.startsWith("image/")) {
+        alert("Please select a valid image.");
+        return;
+    }
+
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+
+    img.onload = () => {
+        image = img;
+
+        preview.src = url;
+        preview.classList.remove("hidden");
+
+        $("fileInfo").textContent =
+            `${file.name} — ${img.width} × ${img.height}`;
+
+        $("convert").disabled = false;
+        $("status").textContent = "Image loaded. Ready to convert.";
+
+        convertImage();
+    };
+
+    img.onerror = () => {
+        URL.revokeObjectURL(url);
+        alert("Could not load this image.");
+    };
+
+    img.src = url;
+}
+
+fileInput.addEventListener("change", e => {
+    loadImage(e.target.files[0]);
+});
+
+dropZone.addEventListener("click", () => fileInput.click());
+
+dropZone.addEventListener("dragover", e => {
+    e.preventDefault();
+    dropZone.classList.add("dragover");
+});
+
+dropZone.addEventListener("dragleave", () => {
+    dropZone.classList.remove("dragover");
+});
+
+dropZone.addEventListener("drop", e => {
+    e.preventDefault();
+    dropZone.classList.remove("dragover");
+    loadImage(e.dataTransfer.files[0]);
+});
+
+// SETTINGS
+
+$("palette").addEventListener("change", () => {
+    $("customControl").style.display =
+        $("palette").value === "custom" ? "block" : "none";
+
+    convertImage();
+});
+
+function getPalette() {
+    if ($("palette").value === "custom") {
+        return $("custom").value || " ";
+    }
+
+    return palettes[$("palette").value];
+}
+
+// AUTOMATIC FONT SCALING
+
+function updateOutputFont(width) {
+    const availableWidth = outputContainer.clientWidth - 32;
+
+    // Allow fractional pixel sizes for very wide images.
+    const fontSize = Math.max(
+        0.5,
+        Math.min(7, availableWidth / width)
+    );
+
+    output.style.setProperty(
+        "--output-font-size",
+        fontSize + "px"
+    );
+}
+
+window.addEventListener("resize", () => {
+    updateOutputFont(currentWidth);
+});
+
+// HTML ESCAPING
+
+function escapeHTML(str) {
+    return str.replace(/[&<>"']/g, char => ({
+        "&": "&amp;",
+        "<": "&lt;",
+        ">": "&gt;",
+        '"': "&quot;",
+        "'": "&#39;"
+    })[char]);
+}
+
+// IMAGE CONVERSION
+
+function convertImage() {
+    if (!image) return;
+
+    const width = Math.max(
+        1,
+        Math.min(2000, parseInt($("width").value) || 1)
+    );
+
+    $("width").value = width;
+
+    currentWidth = width;
+
+    const aspectCorrection = $("aspect").checked ? 0.5 : 1;
+
+    const height = Math.max(
+        1,
+        Math.round(
+            width * (image.height / image.width) * aspectCorrection
+        )
+    );
+
+    currentHeight = height;
+
+    canvas.width = width;
+    canvas.height = height;
+
+    ctx.drawImage(image, 0, 0, width, height);
+
+    const pixels = ctx.getImageData(
+        0, 0, width, height
+    ).data;
+
+    const palette = getPalette();
+    const brightness = Number($("brightness").value);
+    const contrast = Number($("contrast").value) / 100;
+    const invert = $("invert").checked;
+    const colorMode = $("colorMode").value === "color";
+
+    let result = [];
+    let htmlLines = [];
+
+    for (let y = 0; y < height; y++) {
+        let line = "";
+        let htmlLine = "";
+
+        for (let x = 0; x < width; x++) {
+            const index = (y * width + x) * 4;
+
+            const r = pixels[index];
+            const g = pixels[index + 1];
+            const b = pixels[index + 2];
+            const a = pixels[index + 3];
+
+            // Composite transparent pixels against white.
+            const alpha = a / 255;
+
+            let red = r * alpha + 255 * (1 - alpha);
+            let green = g * alpha + 255 * (1 - alpha);
+            let blue = b * alpha + 255 * (1 - alpha);
+
+            // Calculate perceived brightness.
+            let gray =
+                0.299 * red +
+                0.587 * green +
+                0.114 * blue;
+
+            // Apply contrast and brightness.
+            gray = (gray - 128) * contrast + 128 + brightness;
+
+            gray = Math.max(0, Math.min(255, gray));
+
+            // Invert brightness if requested.
+            if (invert) {
+                gray = 255 - gray;
+            }
+
+            // Select ASCII character.
+            const charIndex = Math.round(
+                (gray / 255) * (palette.length - 1)
+            );
+
+            const character = palette[charIndex];
+
+            line += character;
+
+            if (colorMode) {
+                // Preserve original RGB colors.
+                // Brightness and contrast affect character selection,
+                // while RGB colors remain faithful to the source.
+                const color = `rgb(${Math.round(red)},${Math.round(green)},${Math.round(blue)})`;
+
+                htmlLine +=
+                    `<span style="color:${color}">${escapeHTML(character)}</span>`;
+            } else {
+                htmlLine += escapeHTML(character);
+            }
+        }
+
+        result.push(line);
+        htmlLines.push(htmlLine);
+    }
+
+    ascii = result.join("\n");
+    coloredHTML = htmlLines.join("\n");
+
+    // Render output.
+    if (colorMode) {
+        output.innerHTML = coloredHTML;
+        outputContainer.classList.add("colored");
+    } else {
+        output.textContent = ascii;
+        outputContainer.classList.remove("colored");
+    }
+
+    updateOutputFont(width);
+
+    $("status").textContent =
+        `${width} characters wide × ${height} lines | ` +
+        `${ascii.length.toLocaleString()} total characters | ` +
+        `${colorMode ? "Full color" : "Grayscale"}`;
+
+    $("copy").disabled = false;
+    $("copyColored").disabled = false;
+    $("download").disabled = false;
+    $("downloadHTML").disabled = false;
+}
+
+// WIDTH INPUT
+
+$("width").addEventListener("change", () => {
+    const value = parseInt($("width").value);
+
+    if (!Number.isFinite(value)) {
+        $("width").value = 120;
+    } else {
+        $("width").value = Math.max(1, Math.min(2000, value));
+    }
+
+    convertImage();
+});
+
+$("convert").addEventListener("click", convertImage);
+
+// LIVE SETTINGS
+
+[
+    "brightness",
+    "contrast",
+    "invert",
+    "aspect",
+    "custom",
+    "colorMode"
+].forEach(id => {
+    $(id).addEventListener("input", () => {
+        if (id === "brightness") {
+            $("brightnessValue").textContent = $("brightness").value;
+        }
+
+        if (id === "contrast") {
+            $("contrastValue").textContent = $("contrast").value;
+        }
+
+        convertImage();
+    });
+
+    $(id).addEventListener("change", convertImage);
+});
+
+// COPY PLAIN TEXT
+
+$("copy").addEventListener("click", async () => {
+    try {
+        await navigator.clipboard.writeText(ascii);
+        $("status").textContent = "ASCII art copied as plain text!";
+    } catch {
+        const textarea = document.createElement("textarea");
+        textarea.value = ascii;
+        document.body.appendChild(textarea);
+        textarea.select();
+        document.execCommand("copy");
+        textarea.remove();
+
+        $("status").textContent = "ASCII art copied!";
+    }
+});
+
+// COPY COLORED HTML
+
+$("copyColored").addEventListener("click", async () => {
+    const fullHTML = createHTMLDocument();
+
+    try {
+        const blobHTML = new Blob(
+            [fullHTML],
+            { type: "text/html" }
+        );
+
+        const blobText = new Blob(
+            [ascii],
+            { type: "text/plain" }
+        );
+
+        if (navigator.clipboard.write &&
+            typeof ClipboardItem !== "undefined") {
+
+            await navigator.clipboard.write([
+                new ClipboardItem({
+                    "text/html": blobHTML,
+                    "text/plain": blobText
+                })
+            ]);
+
+            $("status").textContent =
+                "Colored ASCII copied! Paste into a compatible application.";
+
+        } else {
+            throw new Error("Rich clipboard unavailable");
+        }
+
+    } catch {
+        $("status").textContent =
+            "Colored clipboard isn't supported here. Download the HTML file instead.";
+    }
+});
+
+// DOWNLOAD TEXT
+
+$("download").addEventListener("click", () => {
+    downloadFile(ascii, "ascii-art.txt", "text/plain;charset=utf-8");
+});
+
+// CREATE STANDALONE COLORED HTML DOCUMENT
+
+function createHTMLDocument() {
+    const fontSize = getComputedStyle(output)
+        .getPropertyValue("--output-font-size").trim() || "7px";
+
+    return `<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ASCII Art</title>
+<style>
+body {
+    margin: 20px;
+    background: #080808;
+    color: white;
+}
+pre {
+    font-family: monospace;
+    font-size: ${fontSize};
+    line-height: 1;
+    white-space: pre;
+    width: max-content;
+}
+</style>
+</head>
+<body>
+<pre>${coloredHTML}</pre>
+</body>
+</html>`;
+}
+
+// DOWNLOAD COLORED HTML
+
+$("downloadHTML").addEventListener("click", () => {
+    downloadFile(
+        createHTMLDocument(),
+        "ascii-art.html",
+        "text/html;charset=utf-8"
+    );
+});
+
+// GENERAL DOWNLOAD FUNCTION
+
+function downloadFile(content, filename, type) {
+    const blob = new Blob([content], { type });
+
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+
+    a.href = url;
+    a.download = filename;
+    a.click();
+
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+</script>
+</body>
+</html>
