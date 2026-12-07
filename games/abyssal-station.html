@@ -2336,7 +2336,7 @@ function survTick(dt,t){if(gs.state!=='play'||G.dead)return;delete G.inv.fish;de
  if(P.mode==='swim'&&(c>0||ic>0))P.cold=clamp((P.cold||0)+(c*1.5+ic*3.6)*(P.sub?.55:1)*(G.gear.heater?.12:1)*(1-.08*(G.gear.suit||0))*dt,0,100);else P.cold=Math.max(0,(P.cold||0)-(P.mode==='walk'?12:3)*dt);
  if(P.cold>=90){P.hp-=3*dt;if(P.hp<=0)die('cold');if(t-_hw2>6){_hw2=t;toast('Freezing. Rise or build a Suit Heater.','w');}}
  _xs-=dt;if(_xs<=0){_xs=.25;if(!xsEl){xsEl=document.createElement('div');xsEl.style.cssText='position:absolute;left:14px;top:172px;font:600 11px/1.5 monospace;letter-spacing:.1em;color:#ffd9a0;text-shadow:0 0 4px #000;pointer-events:none';document.getElementById('hud').appendChild(xsEl);}
-  const zl=siteLabel(),ln=[];if(zl)ln.push(zl);{const wi=wpInfo();if(wi)ln.push(wi);}if(P.mode==='swim')ln.push('WATER '+(ic>0?Math.min(waterTemp(d),-1.8+(1-ic)*3):waterTemp(d)).toFixed(1)+'\u00b0C');if((P.cold||0)>3)ln.push('COLD '+Math.round(P.cold)+'%');if(P.sub&&G.sub)ln.push('HULL '+Math.round(G.sub.hull==null?100:G.sub.hull)+'%  FUEL '+Math.round(G.sub.fuel)+'%  \u00b7 USE exit  \u00b7 ACT collect');xsEl.textContent=ln.join('  \u00b7  ');xsEl.style.color=(P.cold||0)>60?'#ff9a8a':'#ffd9a0';}}
+  const zl=siteLabel(),ln=[];if(zl)ln.push(zl);{const wi=wpInfo();if(wi)ln.push(wi);}if(P.mode==='swim')ln.push('WATER '+(ic>0?Math.min(waterTemp(d),-1.8+(1-ic)*3):waterTemp(d)).toFixed(1)+'\u00b0C');if((P.cold||0)>3)ln.push('COLD '+Math.round(P.cold)+'%');if(P.sub&&G.sub)ln.push('HULL '+Math.round(G.sub.hull==null?100:G.sub.hull)+'%  FUEL '+Math.round(G.sub.fuel)+'%  \u00b7 ACT exit  \u00b7 USE collect');xsEl.textContent=ln.join('  \u00b7  ');xsEl.style.color=(P.cold||0)>60?'#ff9a8a':'#ffd9a0';}}
 let _hw2=0;
 /* ---- submarine ---- */
 let SUBM=null,subInter=null;const SUBV=new T.Vector3(),_sp=new T.Vector3();
@@ -2387,12 +2387,12 @@ function exitSubWater(){const S=G.sub;P.sub=false;P.mode='swim';P.pos.set(S.x+2.
 function dockSub(){const S=G.sub,bay=findBay();if(!S||!bay)return;fadeQuick(()=>{S.docked=true;P.sub=false;P.mode='walk';P.lv=bay.lv|0;const c=cellC(bay.cx,bay.cz);P.pos.set(c[0],BASEY+(bay.lv|0)*LH+P.eye,c[1]+2.0);P.vel.set(0,0,0);P.yaw=Math.PI;P.pitch=0;AU.hatch();});}
 function subInteract(){const S=G.sub;if(!S)return;if(!P.sub&&typeof BOSS!=='undefined'&&BOSS.alive)return;if(P.sub){const b=findBay();if(b&&Math.hypot(S.x-cellC(b.cx,b.cz)[0],S.z-cellC(b.cx,b.cz)[1])<18)dockSub();else exitSubWater();}else if(!S.docked)enterSub();}
 function subStep(dt,time){const S=G.sub;if(!S||G.dead||(typeof BOSS!=='undefined'&&BOSS.alive)){if(P.sub){P.sub=false;if(S)exitSubWater();toast('Submarine systems offline','w');}return;}
- const ax=IN.axes(),vt=IN.vert(),boost=(IN.down('boost')||IN.down('boostBtn'))&&S.fuel>0;
+ const ax=IN.axes(),vt=IN.vert(),boost=(IN.down('boostBtn')||(IN.held.boost&&!IN.tboost))&&S.fuel>0;
  if(S.fuel<=0){if(takeItem('battery')){S.fuel=50;toast('Cell loaded (+50% fuel)','a');AU.ok();}else if(!S.warn||time-S.warn>8){S.warn=time;toast('Submarine out of power. Craft a Cell.','w');}}
  const spd=S.fuel>0?(boost?29:16.5):0;_r.set(Math.cos(P.yaw),0,-Math.sin(P.yaw));_dv.set(0,0,0).addScaledVector(camDir,ax.z).addScaledVector(_r,ax.x*.7);_dv.y+=vt*.8;if(_dv.lengthSq()>1)_dv.normalize();_dv.multiplyScalar(spd);
  SUBV.lerp(_dv,Math.min(1,dt*(spd?1.8:.8)));S.x+=SUBV.x*dt;S.y+=SUBV.y*dt;S.z+=SUBV.z*dt;
  const th=heightAt(S.x,S.z)+2.1;if(S.y<th)S.y=th;_sp.set(S.x,S.y,S.z);COL.push(_sp,2.2,SUBV);S.x=_sp.x;S.y=_sp.y;S.z=_sp.z;{const wy=waveH(S.x,S.z,time);if(S.y>wy-1.4)S.y=wy-1.4;}
- const mv=SUBV.length();if(S.fuel>0&&mv>1)S.fuel=Math.max(0,S.fuel-dt*(boost?.3652:.1162));
+ const mv=SUBV.length();if(S.fuel>0&&mv>1)S.fuel=Math.max(0,S.fuel-dt*(boost?.5478:.1743));
  let dy=P.yaw-(S.yaw||0);dy=Math.atan2(Math.sin(dy),Math.cos(dy));S.yaw=(S.yaw||0)+dy*Math.min(1,dt*5);S.pitch=lerp(S.pitch||0,P.pitch*.6,Math.min(1,dt*4));S.roll=lerp(S.roll||0,-ax.x*.3,Math.min(1,dt*3));
  P.pos.set(S.x-camDir.x*9.5,S.y-camDir.y*9.5+2.2,S.z-camDir.z*9.5);P.pos.y=clamp(P.pos.y,heightAt(P.pos.x,P.pos.z)+.8,waveH(P.pos.x,P.pos.z,time)-.5);
  if(S.hull==null)S.hull=100;{const depth=Math.max(0,-S.y),rt=suitRating()+60;P.over=Math.max(0,depth-rt);if(P.over>0){S.hull-=(1.5+P.over*.06)*dt;if(!flags.stressT||time-flags.stressT>5){flags.stressT=time;toast('HULL STRESS: sub rated to '+rt+' m','w');}}
@@ -2750,8 +2750,13 @@ function updateInteract(dt){if(!(P.sub&&G.sub&&!G.sub.docked)){updateInteract_(d
  const s=G.sub,save=P.pos.clone(),hid=[];P.pos.set(s.x+camDir.x*2.2,s.y+camDir.y*2.2,s.z+camDir.z*2.2);
  for(const o of INTER){const id=String(o.id||'');o.r+=3;o._nf=o.nf;o.nf=true;if(o.base||id.indexOf('enter')===0||id.indexOf('exit')===0||id==='subpilot'||id.indexOf('launch')>=0){hid.push([o,o.vis]);o.vis=()=>false;}}
  for(const n of nodes)n.r+=3;
- try{updateInteract_(dt);}finally{for(const o of INTER){o.r-=3;o.nf=o._nf;}for(const [o,v] of hid)o.vis=v;for(const n of nodes)n.r-=3;P.pos.copy(save);}}
-function x7Tick(dt,t){if(subNear()&&!curInter&&!curNode){elPrompt.innerHTML='<b>USE</b>Board the submarine';_pr='__use';elPrompt.classList.add('on');}}
+const oh=IN.hit,od=IN.down,orl=IN.release;IN.hit=function(k){return oh.call(IN,k==='interact'?'use':k);};IN.down=function(k){return od.call(IN,k==='interact'?'use':k);};IN.release=function(k){return orl.call(IN,k==='interact'?'use':k);};
+ try{updateInteract_(dt);}finally{IN.hit=oh;IN.down=od;IN.release=orl;for(const o of INTER){o.r-=3;o.nf=o._nf;}for(const [o,v] of hid)o.vis=v;for(const n of nodes)n.r-=3;P.pos.copy(save);}}
+function x7Tick(dt,t){const S=G.sub;
+ if(P.sub&&S&&!S.docked){if(IN.hit('interact')){subInteract();IN.release('interact');return;}
+  if(!curInter&&!curNode){const b=findBay(),nb=b&&Math.hypot(S.x-cellC(b.cx,b.cz)[0],S.z-cellC(b.cx,b.cz)[1])<18;setPrompt(nb?'Dock the submarine':'Exit the submarine',true);}else{const bd=elPrompt.querySelector('b');if(bd)bd.textContent='USE';}
+  if(!flags.subTip){flags.subTip=1;toast('ACT exit / dock  \u00b7  USE collect  \u00b7  BOOST button for speed','a');}}
+ else if(subNear()&&!curInter&&!curNode){if(IN.hit('interact')){subInteract();IN.release('interact');}else setPrompt('Board the submarine',true);}}
 /* ---------- held tools (viewmodel) ---------- */
 const VM=new T.Group();camera.add(VM);const VMT=[],BOLTS=[],vmS={eq:1,last:-1,prod:0,flare:0,pk:'',pt:0,scan:0};
 const boltMat=new T.MeshBasicMaterial({color:0xaaf4ff,transparent:true,opacity:.9,blending:T.AdditiveBlending,depthWrite:false});
@@ -2918,7 +2923,7 @@ function findScan(){const range=G.gear.scanner?38:26;let best=null,bs=1e9;
  return best;}
 let _hintT=0,elHint=null;function mkHint(){elHint=document.createElement('div');elHint.style.cssText='position:absolute;left:50%;top:calc(50% - 74px);transform:translateX(-50%);font:600 12px/1.2 system-ui,sans-serif;letter-spacing:.08em;color:#ffd9a0;text-shadow:0 0 6px #000;pointer-events:none;opacity:0;transition:opacity .15s;white-space:nowrap';document.getElementById('hud').appendChild(elHint);}
 function updateHint(dt){_hintT-=dt;if(_hintT>0)return;if(!elHint)mkHint();_hintT=.15;let txt='';if(P.tool===0&&P.mode==='swim'&&!P.sub&&!G.dead&&!uiBlock()){const t=findScan();if(t&&CODEX[t.id])txt=G.codex[t.id]?'\u2713 '+CODEX[t.id].n:'\u25ce '+CODEX[t.id].n+' \u2014 hold USE to scan';}elHint.textContent=txt;elHint.style.opacity=txt?1:0;}
-function useTool(dt,time){updateGrapple(dt,time);updateHint(dt);if(!G.dead&&!uiBlock()&&G.sub&&!G.sub.docked&&(P.sub||subNear())){if(IN.hit('use')){subInteract();IN.release('use');}return;}if(P.sub||G.dead||uiBlock()||P.mode==='walk'&&P.tool!==3&&P.tool!==0)return;
+function useTool(dt,time){updateGrapple(dt,time);updateHint(dt);if(!G.dead&&!uiBlock()&&P.sub&&G.sub&&!G.sub.docked)return;if(P.sub||G.dead||uiBlock()||P.mode==='walk'&&P.tool!==3&&P.tool!==0)return;
  const down=IN.down('use');
  if(P.tool===0){const t=down?findScan():null;if(t&&P.mode==='swim'){if(!P.scanTarget||P.scanTarget.id!==t.id){P.scanTarget=t;P.scanT=0;}P.scanT+=dt*(G.gear.scanner?2:1)/1.5;if(((P.scanT*10)|0)!==P.scanLast){P.scanLast=(P.scanT*10)|0;AU.scan(P.scanT);}if(P.scanT>=1){finishScan(t.id);P.scanT=0;P.scanTarget=null;IN.release('use');}}else{P.scanT=Math.max(0,P.scanT-dt*(down?.7:2));if(!down)P.scanTarget=null;}}
  else if(P.tool===1){if(IN.hit('use')&&P.cd<=0){const lv=G.gear.prod||0,up=lv>=2,RG=up?22:11,DM=up?.93:.8;P.cd=up?1.1:1.3;AU.zap();vmFire('prod');if(BOSS.alive&&BOSS.state==='lunge'&&!BOSS.hitL&&Math.hypot(P.pos.x-BOSS.H.x,P.pos.y-BOSS.H.y,P.pos.z-BOSS.H.z)<34)bossParry();let hit=false;for(const h of hostiles){if(!h.active||h.dead)continue;_dv.set(h.pos.x-P.pos.x,h.pos.y-P.pos.y,h.pos.z-P.pos.z);const d=_dv.length();if(d<RG&&_dv.dot(camDir)/d>DM){h.stun=3.5;h.flee=8;hit=true;ev('stun',h.kind);if(up){h.hp-=1.5;if(h.hp<=0)killHostile(h);}}}if(BOSS.alive&&BOSS.exposed){_dv.set(BOSS.H.x-P.pos.x,BOSS.H.y-P.pos.y,BOSS.H.z-P.pos.z);const bd=_dv.length();if(bd<(up?44:22)&&_dv.dot(camDir)/bd>.7)bossHurt(up?55:44);}else if(BOSS.alive&&BOSS.state!=='dying'){toast('Its guard is up. Wait for it to open.','w');}if(hit)toast(up?'Shocked':'Stunned','a');}}
@@ -3307,7 +3312,7 @@ function frame(now){requestAnimationFrame(frame);let dt=Math.min(.05,(now-lastNo
   if(IN.hit('t1'))setTool(0);if(IN.hit('t2'))setTool(1);if(IN.hit('t3'))setTool(2);if(IN.hit('t4'))setTool(3);if(IN.hit('t5'))setTool(4);if(IN.hit('t6'))setTool(5);if(IN.hit('toolcycle')){let n=P.tool;for(let i=0;i<TOOLS.length;i++){n=(n+1)%TOOLS.length;if(TOOLS[n].ok())break;}setTool(n);}
   if(IN.hit('light')){P.lampOn=!P.lampOn;AU.click();}
   G.stats.time+=dt;G.tod=((G.tod==null?.3:G.tod)+dt/DAYLEN)%1;updatePlayer(dt,time);const dn=depthNow();if(dn>G.stats.depth)G.stats.depth=dn;
-  updateInteract(dt);useTool(dt,time);updateCraft(dt);updateNodes(dt,P.pos.x,P.pos.y,P.pos.z);updateHostiles(dt,P.pos.x,P.pos.y,P.pos.z,time);updateFlares(dt);updateDrifter(dt,P.pos.x,P.pos.y,P.pos.z);baseTick(dt,time);
+  updateInteract(dt);useTool(dt,time);updateCraft(dt);updateNodes(dt,P.pos.x,P.pos.y,P.pos.z);updateHostiles(dt,(P.sub&&G.sub?G.sub:P.pos).x,(P.sub&&G.sub?G.sub:P.pos).y,(P.sub&&G.sub?G.sub:P.pos).z,time);updateFlares(dt);updateDrifter(dt,P.pos.x,P.pos.y,P.pos.z);baseTick(dt,time);
   if(P.tool===3)updateGhost();else ghost.visible=false;ghostE.visible=ghost.visible;ghostE.position.copy(ghost.position);ghostE.scale.copy(ghost.scale);ghostE.material.color.copy(ghost.material.color);
   qT-=dt;if(qT<=0){qT=.3;questCheck();}achT-=dt;if(achT<=0){achT=1.5;checkAch();}saveT+=dt;if(saveT>90){saveT=0;saveGame('auto',true);}
  }else if(gs.state==='play'&&paused){updatePlayer(0,time);ghost.visible=false;ghostE.visible=false;}
