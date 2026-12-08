@@ -814,6 +814,8 @@ world.addContactMaterial(new CANNON.ContactMaterial(mGround, mScrap, { friction:
    curvy roads with cuttings, bridges and tunnels) feeds the collision heightfield, the mesh and all scenery.
    ========================================================================== */
 const WS = 1500, ES = 6, NG = Math.round(WS * 2 / ES) + 1, WL = -1.5;
+// Keep the vehicle inside the heightfield, but let it reach the full outer road loop and landmarks.
+const OOB_RADIUS = WS - 36;
 const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 function hash2(ix, iz) { let h = Math.imul(ix, 374761393) ^ Math.imul(iz, 668265263); h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; }
 function vnoise(x, z) { const ix = Math.floor(x), iz = Math.floor(z), fx = x - ix, fz = z - iz, u = fx * fx * (3 - 2 * fx), v = fz * fz * (3 - 2 * fz); const a = hash2(ix, iz), b = hash2(ix + 1, iz), c = hash2(ix, iz + 1), d = hash2(ix + 1, iz + 1); return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v; }
@@ -995,6 +997,30 @@ function addStaticBox(cx, cy, cz, hx, hy, hz, q, mat) {
   regStatic(b, m, cx, cy, cz, Math.hypot(hx, hy, hz)); return b;
 }
 function addStaticSphere(x, y, z, r, mesh) { const b = new CANNON.Body({ type: CANNON.Body.STATIC, material: mGround }); b.addShape(new CANNON.Sphere(r)); b.position.set(x, y, z); b.aabbNeedsUpdate = true; b.updateAABB(); regStatic(b, mesh, x, y, z, r); }
+// Rotating scenery gets a matching kinematic body, streamed in/out with the other world colliders.
+const rotatingSceneryColliders = [];
+function addRotatingCollider(rot, x, y, z, shapes, radius) {
+  const b = new CANNON.Body({ type: CANNON.Body.KINEMATIC, material: mGround });
+  for (const s of shapes) {
+    const q = new CANNON.Quaternion();
+    if (s.angle) q.setFromEuler(0, 0, s.angle);
+    b.addShape(new CANNON.Box(new CANNON.Vec3(s.half[0], s.half[1], s.half[2])), new CANNON.Vec3(...(s.offset || [0, 0, 0])), q);
+  }
+  b.position.set(x, y, z); b.quaternion.setFromEuler(0, 0, rot.rotation.z);
+  b.aabbNeedsUpdate = true; b.updateAABB();
+  regStatic(b, null, x, y, z, radius);
+  rotatingSceneryColliders.push({ rot, body: b, lastAngle: rot.rotation.z });
+  return b;
+}
+function syncRotatingSceneryColliders() {
+  for (const c of rotatingSceneryColliders) {
+    // Snap the kinematic body to the animated mesh before physics; zero angular velocity
+    // avoids Cannon integrating the same visual rotation a second time during the step.
+    c.body.quaternion.setFromEuler(0, 0, c.rot.rotation.z);
+    c.body.angularVelocity.setZero();
+    c.body.aabbNeedsUpdate = true; c.body.updateAABB();
+  }
+}
 let streamT = 0;
 function streamStatics(fx, fz, force) {
   for (const s of STAT) {
@@ -1211,6 +1237,7 @@ const poiLights = [0, 1].map(() => { const l = new THREE.PointLight(0xffa24a, 0,
   // ---- wind farm
   for (let ix = 0; ix < 3; ix++) for (let iz = 0; iz < 3; iz++) { const x = 300 + (ix - 1) * 62, z = -300 + (iz - 1) * 62, y = terrainH(x, z), tw = new THREE.Mesh(new THREE.CylinderGeometry(.6, 1.1, 46, 10).translate(0, 23, 0), matFor('#e8e8e8')); tw.position.set(x, y, z); tw.castShadow = true; trackGroup.add(tw);
     const g = new THREE.Group(); g.position.set(x, y + 46, z); const nac = new THREE.Mesh(boxGeo(2.6, 2.4, 4.4), matFor('#d8d8d8')); g.add(nac); const rot = new THREE.Group(); rot.position.z = -2.6; g.add(rot); for (let b = 0; b < 3; b++) { const bl = new THREE.Mesh(boxGeo(.7, 20, .25).clone().translate(0, 10, 0), matFor('#f4f4f4')); bl.rotation.z = b * 2.094; rot.add(bl); } trackGroup.add(g); windBlades.push({ rot, ph: ix + iz });
+    addRotatingCollider(rot, x, y + 46, z - 2.6, Array.from({ length: 3 }, (_, k) => ({ half: [.35, 10, .16], offset: [0, 10, 0], angle: k * 2.094 })), 22);
     const b = new CANNON.Body({ type: CANNON.Body.STATIC, material: mGround }); b.addShape(new CANNON.Box(new CANNON.Vec3(.9, 23, .9))); b.position.set(x, y + 23, z); b.aabbNeedsUpdate = true; b.updateAABB(); regStatic(b, null, x, y + 23, z, 24); }
   // ---- volcano lava
   { const y = terrainH(VX, VZ); lavaPos = new THREE.Vector3(VX, y + .5, VZ); lavaMesh = new THREE.Mesh(new THREE.CircleGeometry(24, 28).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xff5a10, fog: false })); lavaMesh.position.copy(lavaPos); trackGroup.add(lavaMesh); }
@@ -1305,7 +1332,9 @@ const CHECKPOINTS = [[0, 5, -6], [-45, 13, -50], [-45, 7, -72], [0, 4, -125], [4
   { const X = -480, Z = 980; poi('Farm', X, Z - 60, PI); flat(X, Z, 30, 18, 12, '#c8453b'); flat(X, Z, 32, 20, 2, '#e8e8e8', 12); for (let k = 0; k < 3; k++) { flat(X + 40 + k * 10, Z - 10, 8, 8, 24, '#d8d8d8'); flat(X + 40 + k * 10, Z - 10, 9, 9, 3, '#8d939c', 24); }
     for (let k = 0; k < 40; k++) { flat(X - 60 + k * 3, Z + 40, .5, .5, 1.5, '#7a5230'); }
     for (let k = 0; k < 4; k++) { const wx = X - 60, wz = Z - 20 + k * 10; for (let h = 0; h < 4; h++) crate(wx, h * 1.5, wz, 1.5, '#d9b48a'); }
-    flat(X - 30, Z - 60, 4, 4, 22, '#e8e8e8'); { const g = new THREE.Group(), y = T(X - 30, Z - 60) + 22; g.position.set(X - 30, y, Z - 60); const rot = new THREE.Group(); g.add(rot); for (let b = 0; b < 4; b++) { const bl = new THREE.Mesh(boxGeo(2.4, 16, .3).clone().translate(0, 8, 0), mm('#f4f4f4')); bl.rotation.z = b * PI / 2; rot.add(bl); } trackGroup.add(g); windBlades.push({ rot, ph: 2 }); } }
+    flat(X - 30, Z - 60, 4, 4, 22, '#e8e8e8'); { const g = new THREE.Group(), y = T(X - 30, Z - 60) + 22; g.position.set(X - 30, y, Z - 60); const rot = new THREE.Group(); g.add(rot); for (let b = 0; b < 4; b++) { const bl = new THREE.Mesh(boxGeo(2.4, 16, .3).clone().translate(0, 8, 0), mm('#f4f4f4')); bl.rotation.z = b * PI / 2; rot.add(bl); } trackGroup.add(g); windBlades.push({ rot, ph: 2 });
+      addRotatingCollider(rot, X - 30, y, Z - 60, Array.from({ length: 4 }, (_, k) => ({ half: [1.2, 8, .18], offset: [0, 8, 0], angle: k * PI / 2 })), 17);
+    } }
   // ===== PORT HAVEN (950,880): container stacks + cranes
   { const X = 950, Z = 880; poi('Port Haven', X - 70, Z, -PI / 2); const cc = ['#c8453b', '#2f6fb5', '#d9a21b', '#3f8a3a', '#e8e8e8', '#7a5230'];
     for (let r = 0; r < 5; r++) for (let c = 0; c < 4; c++) { const n = 1 + ((r * 7 + c * 3) % 3); for (let l = 0; l < n; l++) flat(X - 40 + r * 14, Z - 36 + c * 8, 12, 2.6, 2.6, cc[(r + c + l) % 6], l * 2.6); }
@@ -1321,7 +1350,12 @@ const CHECKPOINTS = [[0, 5, -6], [-45, 13, -50], [-45, 7, -72], [0, 4, -125], [4
   { const X = 700, Z = -830, y = T(X, Z); poi('Bobsled run', X, Z - 40, 0); for (let k = 0; k < 5; k++) { oramp(X + (k % 2 ? 14 : -14), y + 16 - k * 3, Z + k * 36, 0, 16, 38, -4, new THREE.MeshLambertMaterial({ color: 0xdff0ff })); flat(X + (k % 2 ? 26 : -26), Z + k * 36 + 18, 3, 38, 3, '#a8d0f0'); } oramp(X, y + 3, Z + 190, 0, 14, 24, 22, stripe[2]); }
   // ===== BEACH FUNFAIR (-100,1240): ferris wheel, pier, coaster-style humps
   { const X = -100, Z = 1240, y = T(X, Z); poi('Beach funfair', X, Z - 60, PI);
-    for (const sd of [-1, 1]) flat(X + sd * 8, Z, 1.6, 8, 4, '#c8453b'); { const g = new THREE.Group(); g.position.set(X, y + 30, Z); const rot = new THREE.Group(); g.add(rot); const ring = new THREE.Mesh(new THREE.TorusGeometry(24, .5, 8, 40), mm('#e8e8e8')); rot.add(ring); for (let k = 0; k < 8; k++) { const a = k / 8 * PI * 2, sp = new THREE.Mesh(boxGeo(.3, 48, .3), mm('#e8e8e8')); sp.rotation.z = a; rot.add(sp); const gd = new THREE.Mesh(boxGeo(3, 2.4, 3), mm(['#c8453b', '#2f6fb5', '#d9a21b', '#3f8a3a'][k % 4])); gd.position.set(Math.cos(a) * 24, Math.sin(a) * 24, 0); rot.add(gd); } trackGroup.add(g); windBlades.push({ rot, ph: 1 }); }
+    for (const sd of [-1, 1]) flat(X + sd * 8, Z, 1.6, 8, 4, '#c8453b'); { const g = new THREE.Group(); g.position.set(X, y + 30, Z); const rot = new THREE.Group(); g.add(rot); const ring = new THREE.Mesh(new THREE.TorusGeometry(24, .5, 8, 40), mm('#e8e8e8')); rot.add(ring); for (let k = 0; k < 8; k++) { const a = k / 8 * PI * 2, sp = new THREE.Mesh(boxGeo(.3, 48, .3), mm('#e8e8e8')); sp.rotation.z = a; rot.add(sp); const gd = new THREE.Mesh(boxGeo(3, 2.4, 3), mm(['#c8453b', '#2f6fb5', '#d9a21b', '#3f8a3a'][k % 4])); gd.position.set(Math.cos(a) * 24, Math.sin(a) * 24, 0); rot.add(gd); } trackGroup.add(g); windBlades.push({ rot, ph: 1 });
+      const wheelShapes = [];
+      for (let k = 0; k < 32; k++) { const a = k / 32 * PI * 2; wheelShapes.push({ half: [2.45, .55, .65], offset: [Math.cos(a) * 24, Math.sin(a) * 24, 0], angle: a + PI / 2 }); }
+      for (let k = 0; k < 8; k++) { const a = k / 8 * PI * 2; wheelShapes.push({ half: [.18, 24, .18], angle: a }); wheelShapes.push({ half: [1.5, 1.2, 1.5], offset: [Math.cos(a) * 24, Math.sin(a) * 24, 0] }); }
+      addRotatingCollider(rot, X, y + 30, Z, wheelShapes, 28);
+    }
     flat(X, Z + 4, 6, 6, 32, '#c8453b', 0).catch; for (let k = 0; k < 5; k++) { flat(X - 70 + k * 18, Z + 30, 10, 10, 5, ['#d9a21b', '#c8453b', '#2f6fb5'][k % 3]); flat(X - 70 + k * 18, Z + 30, 11, 11, 1, '#e8e8e8', 5); }
     for (let k = 0; k < 24; k++) addStaticBox(X + 80, 2.2, Z + 10 - k * 5 + 40, 3, .4, 2.6, null, matFor('#7a5230')); for (let k = 0; k < 8; k++) oramp(X - 70 + k * 18, y, Z - 40 + (k % 2) * 3, 0, 8, 14, 12 + k * 2, stripe[k % 4]); }
   // ===== OASIS + wide scenery
@@ -1330,8 +1364,8 @@ const CHECKPOINTS = [[0, 5, -6], [-45, 13, -50], [-45, 7, -72], [0, 4, -125], [4
   { const rm = new THREE.MeshBasicMaterial({ color: 0x7affc8, transparent: true, opacity: .8, fog: false }); for (let k = 0; k < 24; k++) { const a = k / 24 * PI * 2 * 1.5, r = 260 + k * 14, x = 300 + Math.cos(a) * r, z = 700 + Math.sin(a) * r * .6, g = new THREE.Mesh(new THREE.TorusGeometry(10 + (k % 3) * 2, .9, 8, 28), rm); g.position.set(x, T(x, z) + 30 + k * 8, z); g.rotation.y = -a + PI / 2; trackGroup.add(g); }
     for (let k = 0; k < 30; k++) { const x = (hash2(k, 71) - .5) * 2800, z = (hash2(k, 72) - .5) * 2800, y = 120 + hash2(k, 73) * 160, g = new THREE.Group(); g.position.set(x, y, z); const sc = 1 + hash2(k, 74) * .8; const b = new THREE.Mesh(new THREE.SphereGeometry(10 * sc, 14, 10), new THREE.MeshLambertMaterial({ color: new THREE.Color().setHSL(hash2(k, 75), .7, .55) })); g.add(b); const bk = new THREE.Mesh(boxGeo(3 * sc, 2.4 * sc, 3 * sc), mm('#7a5230')); bk.position.y = -13 * sc; g.add(bk); trackGroup.add(g); }
     // giant snowmen, mega mushrooms, rock spires: cheap landmark scenery
-    const sn = [[-200, -1150], [450, -1000], [-900, -1100], [900, -1000]]; for (const [x, z] of sn) { const y = T(x, z); for (const [r, h, c] of [[14, 12, '#f4f8ff'], [10, 32, '#f4f8ff'], [7, 46, '#f4f8ff']]) { const m = new THREE.Mesh(new THREE.SphereGeometry(r, 16, 12), mm(c)); m.position.set(x, y + h, z); m.castShadow = true; trackGroup.add(m); } addCollider(x, y + 16, z, 12, 16, 12); const nz = new THREE.Mesh(new THREE.ConeGeometry(1.5, 8, 8).rotateX(PI / 2), mm('#ff7a1a')); nz.position.set(x, y + 46, z + 8); trackGroup.add(nz); }
-    for (let k = 0; k < 14; k++) { const x = -1250 + hash2(k, 81) * 700, z = -450 + hash2(k, 82) * 1100, y = T(x, z); if (y < 1 || roadDist(x, z) < 20) continue; const m = new THREE.Mesh(new THREE.SphereGeometry(12, 12, 8, 0, PI * 2, 0, PI / 2), mm(['#c8453b', '#d65fa5', '#6aa8ff'][k % 3])); m.scale.set(1.4, 1, 1.4); m.position.set(x, y + 14, z); trackGroup.add(m); const st = new THREE.Mesh(new THREE.CylinderGeometry(4, 5, 14, 10).translate(0, 7, 0), mm('#f4f0e0')); st.position.set(x, y, z); trackGroup.add(st); addCollider(x, y + 7, z, 4.5, 7, 4.5); }
+    const sn = [[-200, -1150], [450, -1000], [-900, -1100], [900, -1000]]; for (const [x, z] of sn) { const y = T(x, z); for (const [r, h, c] of [[14, 12, '#f4f8ff'], [10, 32, '#f4f8ff'], [7, 46, '#f4f8ff']]) { const m = new THREE.Mesh(new THREE.SphereGeometry(r, 16, 12), mm(c)); m.position.set(x, y + h, z); m.castShadow = true; trackGroup.add(m); addStaticSphere(x, y + h, z, r, null); } const nz = new THREE.Mesh(new THREE.ConeGeometry(1.5, 8, 8).rotateX(PI / 2), mm('#ff7a1a')); nz.position.set(x, y + 46, z + 8); trackGroup.add(nz); addCollider(x, y + 46, z + 8, 1.5, 1.5, 4); }
+    for (let k = 0; k < 14; k++) { const x = -1250 + hash2(k, 81) * 700, z = -450 + hash2(k, 82) * 1100, y = T(x, z); if (y < 1 || roadDist(x, z) < 20) continue; const m = new THREE.Mesh(new THREE.SphereGeometry(12, 12, 8, 0, PI * 2, 0, PI / 2), mm(['#c8453b', '#d65fa5', '#6aa8ff'][k % 3])); m.scale.set(1.4, 1, 1.4); m.position.set(x, y + 14, z); trackGroup.add(m); const st = new THREE.Mesh(new THREE.CylinderGeometry(4, 5, 14, 10).translate(0, 7, 0), mm('#f4f0e0')); st.position.set(x, y, z); trackGroup.add(st); addCollider(x, y + 7, z, 4.5, 7, 4.5); addCollider(x, y + 20, z, 16.5, 6, 16.5); }
     for (let k = 0; k < 30; k++) { const x = 600 + hash2(k, 91) * 700, z = -700 + hash2(k, 92) * 500, y = T(x, z); if (roadDist(x, z) < 20 || y < 2) continue; const h = 20 + hash2(k, 93) * 40; solid(x, z, 8 + hash2(k, 94) * 6, h, 8 + hash2(k, 95) * 6, rockMat); } }
 })();
 
@@ -2432,12 +2466,12 @@ function frame(now) {
   requestAnimationFrame(frame);
   const dt = Math.min(0.1, (now - lastT) / 1000); lastT = now; clockT = now / 1000;
   if (S.mode === 'drive' && veh) {
-    acc += dt; let n = 0;
+    acc += dt; syncRotatingSceneryColliders(); let n = 0;
     while (acc >= STEP && n < 4) { applyVehicle(STEP); world.step(STEP); acc -= STEP; n++; }
     if (n >= 4) acc = 0;
     const p0 = veh.body.position; syncVehicle(); syncProps(); animateParts(dt, clockT); race.update(dt, clockT); updateScrap(dt); updateTrees(dt); hazards(dt); streamT -= dt; if (streamT <= 0) { streamT = .2; streamStatics(p0.x, p0.z); }
     if (veh.wrecked) { veh.wreckT -= dt; if (veh.wreckT <= 0) respawnVehicle(); }
-    const p = veh.body.position; if (p.y < -25 || Math.abs(p.x) > 900 || Math.abs(p.z) > 900 || !isFinite(p.x + p.y + p.z)) { respawnVehicle(); say('Out of bounds - respawned'); }
+    const p = veh.body.position; if (p.y < -25 || Math.hypot(p.x, p.z) > OOB_RADIUS || !isFinite(p.x + p.y + p.z)) { respawnVehicle(); say('Out of bounds - respawned'); }
     hudT -= dt; if (hudT <= 0) {
       hudT = 0.1; const v = veh.body.velocity; $('#dSpd').textContent = Math.round(Math.hypot(v.x, v.y, v.z) * 3.6); $('#dAlt').textContent = Math.max(0, Math.round(p.y - terrainH(p.x, p.z))); { let hp = 0; for (const i of veh.info) if (!i.dead) hp += Math.max(0, i.hp); $('#dInt').textContent = Math.round(hp / veh.hpMax * 100); } $('#dBiome').textContent = biomeName(p.x, p.z);
       if (race.on) $('#raceBox').innerHTML = '<b>Race</b><br>Checkpoint ' + Math.min(race.idx + 1, rings.length) + ' / ' + rings.length + '<br>Time ' + fmtT(race.t) + '<br>Best ' + (race.best ? fmtT(race.best) : '--');
