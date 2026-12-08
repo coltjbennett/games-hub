@@ -107,8 +107,14 @@ input[type=checkbox]{width:16px;height:16px;margin:0 6px 0 0;accent-color:#00008
 #cePanel .row>label{flex:0 0 auto}
 body.driving #toast{bottom:auto;top:calc(120px + var(--safe-t))}
 /* ---- windows / dialogs ---- */
-#cfg{width:300px;max-width:calc(100vw - 12px);z-index:50}
+#cfg{width:320px;max-width:calc(100vw - 12px);z-index:50}
+#selectionRect{display:none;position:absolute;z-index:45;border:1px dashed #fff;outline:1px solid #000;background:rgba(64,128,255,.16);pointer-events:none}
+#cfg .move-row>label{flex:0 0 62px}
+#cfg .move-row .val{flex:0 0 30px}
+#cfg .cfg-note{font-size:12px;line-height:1.3;margin:4px 0;color:#202020}
+#cfg .cfg-tools{display:flex;gap:4px;flex-wrap:wrap}
 #cfg .body{max-height:calc(100vh - 120px);overflow-y:auto;touch-action:pan-y}
+@media(max-width:760px){#cfg{max-height:48vh;display:flex;flex-direction:column}#cfg .body{max-height:calc(48vh - 42px);overflow-y:auto;overscroll-behavior:contain}#cfg .row{gap:5px}#cfg input[type=range]{min-width:80px;height:32px}}
 #dlgLayer{position:absolute;inset:0;z-index:60;background:rgba(0,0,0,.25);display:flex;align-items:center;justify-content:center;padding:8px}
 #dlg{position:relative;width:460px;max-width:100%;max-height:100%;display:flex;flex-direction:column}
 #dlg .body{overflow:auto;touch-action:pan-y}
@@ -174,6 +180,7 @@ body.driving #toast{bottom:auto;top:calc(120px + var(--safe-t))}
 
  <div id="touch" hidden></div>
  <div id="ctlEdit" hidden></div>
+ <div id="selectionRect" aria-hidden="true"></div>
 
  <div id="cfg" class="win" hidden></div>
  <div id="dlgLayer" hidden><div id="dlg" class="win"></div></div>
@@ -231,7 +238,7 @@ const sel = (k, label, opts, def) => pr(k, label, 'select', def, { opts });
 const axisP = def => sel('axis', 'Controlled by', AXES, def), invP = label => pr('invert', label || 'Invert control', 'check', false);
 const PROPS = {
   struct: [sel('material', 'Material', MATERIAL, 'std')],
-  seat: [rng('assist', 'Stabilizer', 0, 100, 5, 35)],
+  seat: [],
   wheel: [rng('power', 'Motor power', 0, 200, 5, 100), rng('brake', 'Brake force', 0, 200, 5, 100), rng('grip', 'Grip', 20, 220, 5, 100), sel('steer', 'Steering', [['auto', 'Auto (front two wheels)'], ['on', 'Always steers'], ['off', 'Never steers']], 'auto'), pr('saxis', 'Steer control', 'select', 'steer', { opts: AXES }), rng('srange', 'Steer angle', 5, 45, 5, 30, ' deg'), pr('sinv', 'Invert steering', 'check', false)],
   hinge: [axisP('aux1'), rng('range', 'Swing range', 5, 90, 5, 35, ' deg'), rng('speed', 'Speed', 1, 12, 1, 5, ''), invP()],
   servo: [axisP('aux1'), rng('speed', 'Spin speed', 10, 400, 10, 120, ' rpm'), invP()],
@@ -559,15 +566,15 @@ const arrowTip = new THREE.Mesh(new THREE.ConeGeometry(.8, 1.2, 3), axisMarker.m
 const mirrorPlane = new THREE.Mesh(new THREE.PlaneGeometry(BUILD_H + 2, BUILD_R * 2 + 1), new THREE.MeshBasicMaterial({ color: 0x6aa8ff, transparent: true, opacity: .12, side: THREE.DoubleSide, depthWrite: false }));
 mirrorPlane.rotation.y = Math.PI / 2; mirrorPlane.position.set(0, (BUILD_H + 2) / 2 - .5, 0); mirrorPlane.visible = false; buildGroup.add(mirrorPlane);
 const worldGroup = new THREE.Group(); scene.add(worldGroup);
-const selBox = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial({ color: 0xffee33, wireframe: true, depthTest: false, transparent: true, opacity: .95 }));
-selBox.visible = false; selBox.renderOrder = 5; buildGroup.add(selBox);
+const selBox = new THREE.Group(); selBox.visible = false; selBox.renderOrder = 5; buildGroup.add(selBox);
+const selBoxGeo = new THREE.BoxGeometry(1, 1, 1), selBoxMat = new THREE.MeshBasicMaterial({ color: 0xffee33, wireframe: true, depthTest: false, transparent: true, opacity: .95 });
 
 /* ==========================================================================
    BUILD STATE
    ========================================================================== */
 const S = {
   mode: 'build', tool: 'place', sel: 'cube', color: PALETTE[0], rot: I3.slice(), mirror: !!settings.mirror,
-  blocks: new Map(), occ: new Map(), nextId: 1, selected: null, undo: [], redo: [], controls: { keys: {}, lay: {} }, adj: I3.slice(), name: 'My Vehicle'
+  blocks: new Map(), occ: new Map(), nextId: 1, selected: null, selectedIds: new Set(), undo: [], redo: [], controls: { keys: {}, lay: {} }, adj: I3.slice(), name: 'My Vehicle'
 };
 /* ---- control channels (bindable keys / touch buttons). 'h' = hold, 'a' = one-shot action ---- */
 const CH = [['drive+', 'Forward', 'h'], ['drive-', 'Reverse', 'h'], ['steer-', 'Steer left', 'h'], ['steer+', 'Steer right', 'h'], ['lift+', 'Up', 'h'], ['lift-', 'Down', 'h'], ['pitch+', 'Nose up', 'h'], ['pitch-', 'Nose down', 'h'], ['roll-', 'Roll left', 'h'], ['roll+', 'Roll right', 'h'], ['brake', 'Brake', 'h'], ['fire', 'Fire cannons', 'h'], ['aux1+', 'Aux 1 +', 'h'], ['aux1-', 'Aux 1 -', 'h'], ['aux2+', 'Aux 2 +', 'h'], ['aux2-', 'Aux 2 -', 'h'],
@@ -609,7 +616,12 @@ function removeBlock(id) {
   const b = S.blocks.get(id); if (!b) return;
   for (const c of footprint(b.type, b.a, b.rot)) S.occ.delete(ck(c[0], c[1], c[2]));
   blocksGroup.remove(b.mesh); S.blocks.delete(id);
-  if (S.selected === id) closeConfig();
+  if (S.selectedIds) {
+    S.selectedIds.delete(id);
+    S.selected = S.selectedIds.size ? S.selectedIds.values().next().value : null;
+    updateSelBox();
+    if (!S.selectedIds.size && $('#cfg') && !$('#cfg').hidden) closeConfig();
+  } else if (S.selected === id) closeConfig();
 }
 function clearBlocks() { for (const id of [...S.blocks.keys()]) removeBlock(id); S.nextId = 1; closeConfig(); }
 function paintMesh(mesh, hex) { mesh.traverse(m => { if (m.isMesh && m.userData.tk) m.material = matK(m.userData.tk, hex); }); }
@@ -761,11 +773,114 @@ function updateGhost(cx, cy) {
     if (m) { placement.mirror = m; const g2 = ghosts[1]; g2.visible = true; g2.position.set(...m.anchor); g2.quaternion.copy(rotQuat(m.rot)); setGhostValid(g2, m.valid && placement.valid); }
   }
 }
+function selectedBlocks() { return [...S.selectedIds].map(id => S.blocks.get(id)).filter(Boolean); }
 function updateSelBox() {
-  const b = S.blocks.get(S.selected); if (!b) { selBox.visible = false; return; }
-  const fp = footprint(b.type, b.a, b.rot); const mn = [1e9, 1e9, 1e9], mx = [-1e9, -1e9, -1e9];
-  for (const c of fp) for (let i = 0; i < 3; i++) { mn[i] = Math.min(mn[i], c[i]); mx[i] = Math.max(mx[i], c[i]); }
-  selBox.position.set((mn[0] + mx[0]) / 2, (mn[1] + mx[1]) / 2, (mn[2] + mx[2]) / 2); selBox.scale.set(mx[0] - mn[0] + 1.06, mx[1] - mn[1] + 1.06, mx[2] - mn[2] + 1.06); selBox.visible = true;
+  while (selBox.children.length) selBox.remove(selBox.children[0]);
+  const items = selectedBlocks();
+  if (!items.length) { selBox.visible = false; return; }
+  for (const b of items) {
+    const fp = footprint(b.type, b.a, b.rot), mn = [1e9, 1e9, 1e9], mx = [-1e9, -1e9, -1e9];
+    for (const c of fp) for (let i = 0; i < 3; i++) { mn[i] = Math.min(mn[i], c[i]); mx[i] = Math.max(mx[i], c[i]); }
+    const box = new THREE.Mesh(selBoxGeo, selBoxMat);
+    box.position.set((mn[0] + mx[0]) / 2, (mn[1] + mx[1]) / 2, (mn[2] + mx[2]) / 2);
+    box.scale.set(mx[0] - mn[0] + 1.06, mx[1] - mn[1] + 1.06, mx[2] - mn[2] + 1.06);
+    box.renderOrder = 5; selBox.add(box);
+  }
+  selBox.visible = true;
+}
+function setSelection(ids, cx, cy) {
+  S.selectedIds = new Set([...ids].filter(id => S.blocks.has(id)));
+  S.selected = S.selectedIds.size ? S.selectedIds.values().next().value : null;
+  updateSelBox();
+  if (!S.selectedIds.size) { closeConfig(); return; }
+  openConfig(cx == null ? innerWidth / 2 : cx, cy == null ? innerHeight / 2 : cy);
+}
+function toggleBlockSelection(id, cx, cy) {
+  if (!S.blocks.has(id)) { setSelection([], cx, cy); return; }
+  const next = new Set(S.selectedIds);
+  if (next.has(id)) next.delete(id); else next.add(id);
+  setSelection(next, cx, cy);
+}
+function selectionPivot(items) {
+  const mn = [Infinity, Infinity, Infinity], mx = [-Infinity, -Infinity, -Infinity];
+  for (const b of items) for (const c of footprint(b.type, b.a, b.rot)) for (let k = 0; k < 3; k++) { mn[k] = Math.min(mn[k], c[k]); mx[k] = Math.max(mx[k], c[k]); }
+  return mn.map((v, k) => (v + mx[k]) / 2);
+}
+function validBlockStates(states, ids) {
+  const moving = new Set(ids), occupied = new Set();
+  for (const st of states) for (const c of footprint(st.b.type, st.a, st.rot)) {
+    if (!inBounds(c[0], c[1], c[2])) return false;
+    const key = ck(c[0], c[1], c[2]), old = S.occ.get(key);
+    if (old != null && !moving.has(old)) return false;
+    if (occupied.has(key)) return false;
+    occupied.add(key);
+  }
+  return true;
+}
+function applyBlockStates(states) {
+  const ids = states.map(st => st.b.id);
+  if (!validBlockStates(states, ids)) return false;
+  for (const st of states) for (const c of footprint(st.b.type, st.b.a, st.b.rot)) {
+    const key = ck(c[0], c[1], c[2]); if (S.occ.get(key) === st.b.id) S.occ.delete(key);
+  }
+  for (const st of states) {
+    st.b.a = st.a.slice(); st.b.rot = st.rot.slice(); placeMesh(st.b);
+    for (const c of footprint(st.b.type, st.b.a, st.b.rot)) S.occ.set(ck(c[0], c[1], c[2]), st.b.id);
+  }
+  updateSelBox(); changed(); ghostDirty = true; return true;
+}
+function rotateSelection(axis) {
+  const items = selectedBlocks(); if (!items.length) return false;
+  const R = axis === 'y' ? RY90 : axis === 'x' ? RX90 : RZ90, pivot = selectionPivot(items);
+  const states = items.map(b => {
+    const d = BD[b.type], oldCenter = b.a.map((v, k) => v + mvec(b.rot, d.center)[k]);
+    const newCenter = mvec(R, oldCenter.map((v, k) => v - pivot[k])).map((v, k) => v + pivot[k]);
+    const rot = mmul(R, b.rot), localCenter = mvec(rot, d.center);
+    const a = newCenter.map((v, k) => Math.round(v - localCenter[k]));
+    return { b, a, rot };
+  });
+  if (!validBlockStates(states, items.map(b => b.id))) { say('Cannot rotate: the selected group would overlap or leave the build area.'); return false; }
+  pushUndo(); const ok = applyBlockStates(states); if (ok) say('Rotated ' + items.length + ' block' + (items.length === 1 ? '' : 's'), 1200); return ok;
+}
+let configMoveBase = null, configMoveAxis = -1, configMoveSaved = false, configMoveBlockedWarned = false;
+function startConfigMove(axis) {
+  const items = selectedBlocks(); if (!items.length) return;
+  configMoveBase = items.map(b => ({ b, a: b.a.slice(), rot: b.rot.slice() })); configMoveAxis = axis; configMoveSaved = false; configMoveBlockedWarned = false;
+}
+function updateConfigMove(axis, delta) {
+  if (!configMoveBase || configMoveAxis !== axis) startConfigMove(axis);
+  if (!configMoveBase || !Number.isFinite(delta)) return;
+  const states = configMoveBase.map(st => { const a = st.a.slice(); a[axis] += delta; return { b: st.b, a, rot: st.rot.slice() }; });
+  if (!validBlockStates(states, configMoveBase.map(st => st.b.id))) { if (!configMoveBlockedWarned) say('Move blocked: there is not enough free space.'); configMoveBlockedWarned = true; return; }
+  if (!configMoveSaved) { pushUndo(); configMoveSaved = true; }
+  applyBlockStates(states);
+}
+function finishConfigMove(input) {
+  if (input) input.value = '0';
+  configMoveBase = null; configMoveAxis = -1; configMoveSaved = false; configMoveBlockedWarned = false;
+}
+function deleteSelection() {
+  const items = selectedBlocks(); if (!items.length) return;
+  pushUndo(); S.selectedIds.clear(); S.selected = null;
+  for (const b of items) removeBlock(b.id);
+  closeConfig(); changed(); say('Deleted ' + items.length + ' block' + (items.length === 1 ? '' : 's'));
+}
+function selectBlocksInRect(x1, y1, x2, y2) {
+  const left = Math.min(x1, x2), right = Math.max(x1, x2), top = Math.min(y1, y2), bottom = Math.max(y1, y2), found = new Set();
+  const p = new THREE.Vector3();
+  for (const b of S.blocks.values()) {
+    let hit = false;
+    for (const c of footprint(b.type, b.a, b.rot)) {
+      p.set(c[0], c[1], c[2]); buildGroup.localToWorld(p); p.project(camera);
+      const sx = (p.x * .5 + .5) * innerWidth, sy = (-p.y * .5 + .5) * innerHeight;
+      if (p.z > -1 && p.z < 1 && sx >= left && sx <= right && sy >= top && sy <= bottom) { hit = true; break; }
+    }
+    if (hit) found.add(b.id);
+  }
+  if (!found.size) return;
+  const next = new Set(S.selectedIds);
+  for (const id of found) { if (next.has(id)) next.delete(id); else next.add(id); }
+  setSelection(next, (left + right) / 2, (top + bottom) / 2);
 }
 
 /* ---- tool actions ---- */
@@ -792,6 +907,7 @@ function doPaint(id) {
   recolor(b, S.color); const p = mirrorPartner(b); if (p) recolor(p, S.color); changed();
 }
 function rotateSel(axis) {
+  if (S.mode === 'build' && S.tool === 'config' && S.selectedIds.size) { rotateSelection(axis); return; }
   S.adj = mmul(axis === 'y' ? RY90 : axis === 'x' ? RX90 : RZ90, S.adj);
   updateButtons(); updateGhost(lastPointer.x, lastPointer.y);
 }
@@ -1726,7 +1842,7 @@ function startDrive(keepProps) {
   body.quaternion.setFromAxisAngle(new CANNON.Vec3(0, 1, 0), heading + spawnYaw);
   streamStatics(spawnPoint.x, spawnPoint.z, true); world.addBody(body);
 
-  const V = { body, M, com, F, U, Rt, seat, seatInfo, list, loose, info, byId, cellMap, wheels: [], thrusters: [], wings: [], joints, hovers: [], gyros: [], chutes: [], cannons: [], lamps: [], balloons: [], floats: [], rv: null, heading, steer: 0, airTime: 0, assist: seat.props.assist / 100, contact: 0, invuln: 1.4, pv: new V3(), surfF: [], wrecked: false, wreckT: 0, fuelT: new Map(), lastShot: new Map() };
+  const V = { body, M, com, F, U, Rt, seat, seatInfo, list, loose, info, byId, cellMap, wheels: [], thrusters: [], wings: [], joints, hovers: [], gyros: [], chutes: [], cannons: [], lamps: [], balloons: [], floats: [], rv: null, heading, steer: 0, contact: 0, invuln: 1.4, pv: new V3(), surfF: [], wrecked: false, wreckT: 0, fuelT: new Map(), lastShot: new Map() };
   for (const i of info) i.V = V; V.hpMax = info.reduce((s, i) => s + i.maxHp, 0);
   // ---- wheels (suspension only from an adjacent Strut)
   const wInfos = info.filter(i => i.d.kind === 'wheel'), nW = Math.max(1, wInfos.length);
@@ -1922,6 +2038,18 @@ function applyVehicle(dt) {
     const tq = wdes.sub(w).multiplyScalar(I * 5 * k); const lim = I * 14 * k; if (tq.length() > lim) tq.setLength(lim);
     body.torque.x += tq.x; body.torque.y += tq.y; body.torque.z += tq.z; g.spin += dt * (3 + w.length() * 4);
   }
+  // ---- built-in seat controls: weak pitch/roll authority only; no self-level or yaw torque
+  if (inp.pitch || inp.roll) {
+    const pitchAxis = V.Rt.clone().applyQuaternion(q), rollAxis = V.F.clone().applyQuaternion(q);
+    const omega = new V3(body.angularVelocity.x, body.angularVelocity.y, body.angularVelocity.z);
+    const I = (body.inertia.x + body.inertia.y + body.inertia.z) / 3;
+    const pitchRate = omega.dot(pitchAxis), rollRate = omega.dot(rollAxis);
+    const pitchT = (inp.pitch * .55 - pitchRate) * I * 1.15;
+    const rollT = (inp.roll * .55 - rollRate) * I * 1.15;
+    const tq = pitchAxis.multiplyScalar(pitchT).addScaledVector(rollAxis, rollT);
+    const lim = I * 2.6; if (tq.length() > lim) tq.setLength(lim);
+    body.torque.x += tq.x; body.torque.y += tq.y; body.torque.z += tq.z;
+  }
   // ---- wings (lift along the wing normal; roll flaps swap sign left/right)
   for (const w of V.wings) {
     const i = w.i; if (i.dead) continue;
@@ -1958,12 +2086,9 @@ function applyVehicle(dt) {
     const sm = new THREE.Mesh(new THREE.SphereGeometry(fz.r, 10, 8), fz.rocket ? glowFor('#ffa640') : darkMat); scrapGroup.add(sm); shots.push({ body: sb, mesh: sm, t: 0, rocket: !!fz.rocket, d: d.clone(), m: fz.mass });
     body.applyImpulse(cv.set(-d.x * sp * fz.mass * .6, -d.y * sp * fz.mass * .6, -d.z * sp * fz.mass * .6), cv2.set(r.x, r.y, r.z));
   }
-  // ---- stabiliser
-  const ass = V.assist; body.angularDamping = 0.3 + ass * 0.45;
-  if (ass > 0 && V.contact === 0 && !V.gyros.length) {
-    V.airTime += dt;
-    if (V.airTime > .25) { const t = upW.clone().cross(new V3(0, 1, 0)); const k = ass * 1.4 * Math.max(Math.max(body.inertia.x, body.inertia.z), 1); body.torque.x += t.x * k; body.torque.y += t.y * k * .3; body.torque.z += t.z * k; }
-  } else V.airTime = 0;
+  // Seat stabilization is intentionally absent. Seat input is limited to pitch/roll above;
+  // automatic self-leveling remains the responsibility of Gyro blocks.
+  body.angularDamping = 0.3;
 }
 /* lights and cosmetic animation each frame */
 function animateParts(dt, t) {
@@ -2047,6 +2172,7 @@ function onPostStep(V) {
       const len = u.length(); if (len > .005) { const mu = (sh.fr || .3) * (other.material === mIce ? .12 : 1), mag = mu * N * Math.min(1, len / .7); u.multiplyScalar(-mag / len); V.surfF.push({ f: new CANNON.Vec3(u.x, u.y, u.z), r: new CANNON.Vec3(r.x, r.y, r.z) }); }
     }
   }
+  // Friction forces above are generated independently of damage settings and invulnerability.
   if (!settings.damage || V.invuln > 0) return;
   for (const [i, f] of force) { const fmin = DMG_MIN * i.maxHp; if (f > fmin) { i.hp -= (f - fmin) * STEP * DMG_K; updateTint(i); } }
   if (V.rv) for (const wh of V.wheels) {   // tyres: the load (suspension + tread contact) is averaged over ~0.09 s so slope approaches and tiny ledges are just rolled over
@@ -2145,14 +2271,13 @@ function updateCamera(dt) {
 
 /* ==========================================================================
    POINTER INPUT: mouse (L click / R drag orbit / M drag pan / wheel zoom)
-                  touch (tap, hold = config, 2-finger drag = orbit, pinch = zoom, 3-finger drag = pan)
+                  touch (tap; Config mode uses tap/drag selection; 2-finger drag = orbit, pinch = zoom, 3-finger drag = pan)
    ========================================================================== */
 const lastPointer = { x: null, y: null };
 const ptrs = new Map();
 let G1 = null;            // single-pointer gesture
 let MG = null;            // multi-touch gesture
-const TAP_PX = 7, HOLD_MS = 480;
-function clearHold() { if (G1 && G1.timer) { clearTimeout(G1.timer); G1.timer = 0; } }
+const TAP_PX = 7;
 canvas.addEventListener('contextmenu', e => e.preventDefault());
 canvas.addEventListener('pointerdown', e => {
   closeMenus(); canvas.focus({ preventScroll: true });
@@ -2160,13 +2285,11 @@ canvas.addEventListener('pointerdown', e => {
   const p = { id: e.pointerId, x: e.clientX, y: e.clientY, type: e.pointerType, btn: e.button };
   ptrs.set(e.pointerId, p); lastPointer.x = e.clientX; lastPointer.y = e.clientY;
   if (ptrs.size === 1) {
-    G1 = { id: e.pointerId, sx: e.clientX, sy: e.clientY, t0: performance.now(), moved: false, btn: e.button, type: e.pointerType, long: false, timer: 0, mode: null };
-    if (e.pointerType !== 'mouse' && S.mode === 'build') {
-      updateGhost(e.clientX, e.clientY);
-      G1.timer = setTimeout(() => { G1.timer = 0; if (!G1.moved && ptrs.size === 1) { const h = pick(G1.sx, G1.sy); if (h && h.kind === 'block') { G1.long = true; ghosts.forEach(g => g.visible = false); openConfig(h.id, G1.sx, G1.sy); if (navigator.vibrate) try { navigator.vibrate(15); } catch (_) {} } } }, HOLD_MS);
-    }
+    G1 = { id: e.pointerId, sx: e.clientX, sy: e.clientY, moved: false, btn: e.button, type: e.pointerType, mode: null };
+    if (e.pointerType !== 'mouse' && S.mode === 'build' && S.tool !== 'config') updateGhost(e.clientX, e.clientY);
+    if (S.mode === 'build' && S.tool === 'config') { G1.selectMode = true; G1.selX = e.clientX; G1.selY = e.clientY; }
   } else {
-    clearHold(); if (G1) G1.cancel = true; ghosts.forEach(g => g.visible = false); placement = null;
+    if (G1) G1.cancel = true; ghosts.forEach(g => g.visible = false); placement = null;
     MG = { c: centroid(), d: avgDist(), n: ptrs.size };
   }
   e.preventDefault();
@@ -2187,32 +2310,43 @@ canvas.addEventListener('pointermove', e => {
     MG.c = c; MG.d = d; return;
   }
   if (!G1 || G1.id !== e.pointerId || G1.cancel) return;
-  if (!G1.moved && Math.hypot(e.clientX - G1.sx, e.clientY - G1.sy) > (G1.type === 'mouse' ? TAP_PX : 10)) { G1.moved = true; clearHold(); }
+  if (!G1.moved && Math.hypot(e.clientX - G1.sx, e.clientY - G1.sy) > (G1.type === 'mouse' ? TAP_PX : 10)) { G1.moved = true; }
+  if (G1.selectMode && S.mode === 'build' && S.tool === 'config') {
+    if (G1.moved) {
+      const r = $('#selectionRect'); r.style.display = 'block'; r.style.left = Math.min(G1.sx, e.clientX) + 'px'; r.style.top = Math.min(G1.sy, e.clientY) + 'px';
+      r.style.width = Math.abs(e.clientX - G1.sx) + 'px'; r.style.height = Math.abs(e.clientY - G1.sy) + 'px';
+    }
+    return;
+  }
   if (G1.type === 'mouse') {
     if (!G1.moved) return;
     if (G1.btn === 1) panCam(dx, dy);
     else orbit(dx, dy);                                 // right-drag (and left-drag) = orbit
   } else if (S.mode === 'drive') { if (G1.moved) orbit(dx, dy); }
-  else if (!G1.long && G1.moved) ghostDirty = true;      // touch aim: ghost follows the finger
+  else if (G1.moved) ghostDirty = true;                // touch aim: ghost follows the finger
 });
 function endPointer(e, cancelled) {
   const p = ptrs.get(e.pointerId); if (!p) return;
   const wasMulti = ptrs.size >= 2; ptrs.delete(e.pointerId);
   try { canvas.releasePointerCapture(e.pointerId); } catch (_) {}
   if (wasMulti) { MG = ptrs.size >= 2 ? { c: centroid(), d: avgDist(), n: ptrs.size } : null; if (ptrs.size === 0) { G1 = null; ghosts.forEach(g => g.visible = false); } return; }
-  const g = G1; clearHold(); G1 = null; if (!g || g.id !== e.pointerId || g.cancel || cancelled) { ghosts.forEach(g2 => g2.visible = false); return; }
+  const g = G1; G1 = null; if (!g || g.id !== e.pointerId || g.cancel || cancelled) { ghosts.forEach(g2 => g2.visible = false); const rr = $('#selectionRect'); if (rr) rr.style.display = 'none'; return; }
   const x = e.clientX, y = e.clientY;
   if (S.mode === 'build') {
-    if (g.type === 'mouse') {
+    if (g.selectMode && S.tool === 'config') {
+      const rect = $('#selectionRect'); rect.style.display = 'none';
+      if (g.moved) selectBlocksInRect(g.sx, g.sy, x, y);
+      else handleTap(x, y);
+    } else if (g.type === 'mouse') {
       if (!g.moved) { if (g.btn === 0) handleTap(x, y); else if (g.btn === 2) openConfigAt(x, y); }
-    } else if (!g.long) handleTap(x, y);                 // touch: lift finger to place / act (works after aiming too)
+    } else handleTap(x, y);                              // touch: tap to place / act (drag first to aim)
   }
   ghosts.forEach(g2 => { if (g.type !== 'mouse') g2.visible = false; });
   ghostDirty = true;
 }
 canvas.addEventListener('pointerup', e => endPointer(e, false));
 canvas.addEventListener('pointercancel', e => endPointer(e, true));
-canvas.addEventListener('pointerleave', e => { if (e.pointerType === 'mouse' && !ptrs.size) { lastPointer.x = null; ghosts.forEach(g => g.visible = false); placement = null; } });
+canvas.addEventListener('pointerleave', e => { if (e.pointerType === 'mouse' && !ptrs.size) { lastPointer.x = null; ghosts.forEach(g => g.visible = false); placement = null; const rr = $('#selectionRect'); if (rr) rr.style.display = 'none'; } });
 canvas.addEventListener('wheel', e => {
   e.preventDefault(); const u = e.deltaMode === 1 ? 32 : e.deltaMode === 2 ? 300 : 1;
   zoomCam(Math.exp(clamp(e.deltaY * u, -300, 300) * (e.ctrlKey ? 0.01 : 0.0018)));
@@ -2223,10 +2357,10 @@ function handleTap(x, y) {
   if (S.mode !== 'build') return;
   if (S.tool === 'place') { doPlace(x, y); return; }
   const h = pick(x, y);
-  if (!h || h.kind !== 'block') { if (S.tool === 'config') closeConfig(); return; }
-  if (S.tool === 'delete') doDelete(h.id); else if (S.tool === 'paint') doPaint(h.id); else if (S.tool === 'config') openConfig(h.id, x, y);
+  if (!h || h.kind !== 'block') { if (S.tool === 'config') setSelection([], x, y); return; }
+  if (S.tool === 'delete') doDelete(h.id); else if (S.tool === 'paint') doPaint(h.id); else if (S.tool === 'config') toggleBlockSelection(h.id, x, y);
 }
-function openConfigAt(x, y) { const h = pick(x, y); if (h && h.kind === 'block') openConfig(h.id, x, y); else closeConfig(); }
+function openConfigAt(x, y) { if (S.mode !== 'build' || S.tool !== 'config') return; const h = pick(x, y); if (h && h.kind === 'block') toggleBlockSelection(h.id, x, y); else setSelection([], x, y); }
 
 /* ---------------------------------------------------------------- keyboard */
 const typing = el => el && (el.tagName === 'TEXTAREA' || (el.tagName === 'INPUT' && el.type !== 'range' && el.type !== 'checkbox' && el.type !== 'color') || el.tagName === 'SELECT');
@@ -2253,7 +2387,7 @@ addEventListener('keydown', e => {
     case 'KeyQ': cycleSel(-1); break; case 'KeyE': cycleSel(1); break;
     case 'Enter': toDrive(); break; case 'F1': e.preventDefault(); openHelp(); break;
     case 'Escape': closeConfig(); break;
-    case 'Delete': case 'Backspace': if (S.selected) { const id = S.selected; closeConfig(); doDelete(id); } break;
+    case 'Delete': case 'Backspace': if (S.tool === 'config' && S.selectedIds.size) deleteSelection(); break;
   }
 });
 addEventListener('keyup', e => keys.delete(e.code));
@@ -2269,9 +2403,9 @@ function say(msg, ms = 2400) {
 }
 const el = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; };
 const ICON = {};
-function setTool(t) { S.tool = t; if (t !== 'config') closeConfig(); ghosts.forEach(g => g.visible = false); placement = null; ghostDirty = true; updateButtons(); }
+function setTool(t) { S.tool = t; closeConfig(); ghosts.forEach(g => g.visible = false); placement = null; const rr = $('#selectionRect'); if (rr) rr.style.display = 'none'; ghostDirty = true; updateButtons(); }
 function toggleMirror() { S.mirror = !S.mirror; settings.mirror = S.mirror; saveSettings(); mirrorPlane.visible = S.mirror; ghostDirty = true; updateButtons(); say(S.mirror ? 'Mirror on: builds are copied across the centre line' : 'Mirror off'); }
-function selectPart(k) { S.sel = k; curCat = BD[k].cat || curCat; if (S.tool !== 'place') S.tool = 'place'; S.adj = I3.slice(); ghostType = null; ghostDirty = true; buildParts(); updateButtons(); }
+function selectPart(k) { S.sel = k; curCat = BD[k].cat || curCat; if (S.tool !== 'place') { S.tool = 'place'; closeConfig(); } S.adj = I3.slice(); ghostType = null; ghostDirty = true; buildParts(); updateButtons(); }
 function cycleSel(d) { const keys2 = Object.keys(BD), i = keys2.indexOf(S.sel); selectPart(keys2[(i + d + keys2.length) % keys2.length]); }
 function newVehicle() { confirmBox('Start a new vehicle? Unsaved changes will be lost (you can still Undo).', () => { pushUndo(); clearBlocks(); S.controls = { keys: {}, lay: {} }; S.name = 'My Vehicle'; changed(); }); }
 function clearAll() { newVehicle(); }
@@ -2444,49 +2578,85 @@ function openImport() {
     [['Import', () => { try { const data = decode(ta.value); pushUndo(); const n = importAll(data); changed(); say('Imported ' + n + ' blocks'); } catch (e) { say('That code is not a valid vehicle'); return false; } }], ['Cancel', null]]);
 }
 
-/* ---- config window ---- */
-function closeConfig() { S.selected = null; const c = $('#cfg'); if (c) c.hidden = true; selBox.visible = false; }
-let cfgDirty = false;
-function openConfig(id, cx, cy) {
-  const b = S.blocks.get(id); if (!b || S.mode !== 'build') return;
-  S.selected = id; updateSelBox();
-  const d = BD[b.type], w = $('#cfg'); w.innerHTML = '';
-  const tb = el('div', 'tbar'); tb.appendChild(el('span', 't', 'Properties - ' + d.name)); const x = el('button', 'btn x', 'x'); x.type = 'button'; x.onclick = closeConfig; tb.appendChild(x); w.appendChild(tb);
+/* ---- config window / multi-selection editor (only available in Config tool) ---- */
+function closeConfig() {
+  S.selectedIds.clear(); S.selected = null; configMoveBase = null; configMoveAxis = -1; configMoveSaved = false; configMoveBlockedWarned = false;
+  const c = $('#cfg'); if (c) c.hidden = true;
+  const r = $('#selectionRect'); if (r) r.style.display = 'none';
+  updateSelBox();
+}
+function openConfig(cx, cy) {
+  const targets = selectedBlocks(); if (!targets.length || S.mode !== 'build' || S.tool !== 'config') return;
+  const first = targets[0], sameType = targets.every(b => b.type === first.type), d = BD[first.type], w = $('#cfg');
+  w.innerHTML = '';
+  const tb = el('div', 'tbar'); tb.appendChild(el('span', 't', targets.length === 1 ? 'Properties - ' + d.name : targets.length + ' blocks selected'));
+  const x = el('button', 'btn x', 'x'); x.type = 'button'; x.onclick = closeConfig; tb.appendChild(x); w.appendChild(tb);
   const body = el('div', 'body'); w.appendChild(body);
+  body.appendChild(el('div', 'cfg-note', 'Tap blocks to add or remove them from the selection. Drag on the build area to toggle a group. Tap empty space to clear.'));
+  if (targets.length > 1) body.appendChild(el('div', 'cfg-note', sameType ? 'These are all ' + d.name + ' blocks. Colour and property changes apply to every selected block.' : 'Mixed selection. Colour, move, rotate and delete apply to every selected block. Select only one block type to edit its specific properties.'));
   const fs = el('fieldset'); fs.appendChild(el('legend', '', 'Colour')); const cg = el('div'); cg.style.cssText = 'display:flex;flex-wrap:wrap;gap:4px';
-  PALETTE.forEach(h => { const s = el('button', 'sw' + (h.toLowerCase() === b.color.toLowerCase() ? ' sel' : '')); s.type = 'button'; s.style.background = h; s.onclick = () => { pushUndo(); recolor(b, h); cg.querySelectorAll('.sw.sel').forEach(q => q.classList.remove('sel')); s.classList.add('sel'); }; cg.appendChild(s); });
-  const ci = el('input'); ci.type = 'color'; ci.value = b.color; ci.style.cssText = 'width:28px;height:28px;padding:0'; ci.addEventListener('input', () => { if (!cfgDirty) { pushUndo(); cfgDirty = true; } recolor(b, ci.value); }); ci.addEventListener('change', () => cfgDirty = false); cg.appendChild(ci); fs.appendChild(cg); body.appendChild(fs);
-  const schema = schemaOf(d);
-  if (schema.length) {
-    const ps = el('fieldset'); ps.appendChild(el('legend', '', 'Properties'));
-    for (const p of schema) {
-      const row = el('div', 'row'); const lab = el('label', '', p.label); row.appendChild(lab);
-      if (p.type === 'range') {
-        const g = el('div', 'grow'), inp = el('input'); inp.type = 'range'; inp.min = p.min; inp.max = p.max; inp.step = p.step; inp.value = b.props[p.k]; g.appendChild(inp); row.appendChild(g);
-        const v = el('span', 'val', b.props[p.k] + p.unit); row.appendChild(v);
-        inp.addEventListener('input', () => { if (!cfgDirty) { pushUndo(); cfgDirty = true; } b.props[p.k] = +inp.value; v.textContent = inp.value + p.unit; });
-        inp.addEventListener('change', () => cfgDirty = false);
-      } else if (p.type === 'select') {
-        const sel = el('select', 'grow'); (p.k === 'axis' || p.k === 'saxis' ? axisOptions() : p.opts).forEach(o => { const op = el('option', '', o[1]); op.value = o[0]; sel.appendChild(op); }); sel.value = b.props[p.k];
-        sel.addEventListener('change', () => { pushUndo(); b.props[p.k] = sel.value; }); row.appendChild(sel);
-      } else {
-        const lab2 = el('label'); lab2.style.flex = '1'; const cb = el('input'); cb.type = 'checkbox'; cb.checked = !!b.props[p.k]; cb.addEventListener('change', () => { pushUndo(); b.props[p.k] = cb.checked; }); lab2.appendChild(cb); row.appendChild(lab2);
+  PALETTE.forEach(h => {
+    const s = el('button', 'sw' + (h.toLowerCase() === first.color.toLowerCase() ? ' sel' : '')); s.type = 'button'; s.style.background = h;
+    s.onclick = () => { pushUndo(); for (const b of targets) recolor(b, h); cg.querySelectorAll('.sw.sel').forEach(q => q.classList.remove('sel')); s.classList.add('sel'); changed(); };
+    cg.appendChild(s);
+  });
+  const ci = el('input'); ci.type = 'color'; ci.value = first.color; ci.style.cssText = 'width:28px;height:28px;padding:0';
+  let colorDirty = false;
+  ci.addEventListener('input', () => { if (!colorDirty) { pushUndo(); colorDirty = true; } for (const b of targets) recolor(b, ci.value); });
+  ci.addEventListener('change', () => { colorDirty = false; changed(); }); cg.appendChild(ci); fs.appendChild(cg); body.appendChild(fs);
+  if (sameType) {
+    const schema = schemaOf(d);
+    if (schema.length) {
+      const ps = el('fieldset'); ps.appendChild(el('legend', '', targets.length > 1 ? 'Properties - all selected' : 'Properties'));
+      for (const prop of schema) {
+        const row = el('div', 'row'); const lab = el('label', '', prop.label); row.appendChild(lab);
+        if (prop.type === 'range') {
+          const g = el('div', 'grow'), inp = el('input'); inp.type = 'range'; inp.min = prop.min; inp.max = prop.max; inp.step = prop.step; inp.value = first.props[prop.k]; g.appendChild(inp); row.appendChild(g);
+          const v = el('span', 'val', first.props[prop.k] + prop.unit); row.appendChild(v); let dirty = false;
+          inp.addEventListener('input', () => { if (!dirty) { pushUndo(); dirty = true; } for (const b of targets) b.props[prop.k] = +inp.value; v.textContent = inp.value + prop.unit; });
+          inp.addEventListener('change', () => { dirty = false; changed(); });
+        } else if (prop.type === 'select') {
+          const select = el('select', 'grow'); (prop.k === 'axis' || prop.k === 'saxis' ? axisOptions() : prop.opts).forEach(o => { const op = el('option', '', o[1]); op.value = o[0]; select.appendChild(op); }); select.value = first.props[prop.k];
+          select.addEventListener('change', () => { pushUndo(); for (const b of targets) b.props[prop.k] = select.value; changed(); }); row.appendChild(select);
+        } else {
+          const lab2 = el('label'); lab2.style.flex = '1'; const cb = el('input'); cb.type = 'checkbox'; cb.checked = !!first.props[prop.k];
+          cb.addEventListener('change', () => { pushUndo(); for (const b of targets) b.props[prop.k] = cb.checked; changed(); }); lab2.appendChild(cb); row.appendChild(lab2);
+        }
+        ps.appendChild(row);
       }
-      ps.appendChild(row);
+      body.appendChild(ps);
     }
-    body.appendChild(ps);
   }
-  const info = el('div', '', 'Mass ' + blockMass(b).toFixed(1) + '  -  Health ' + Math.round(d.hp * hpMul(b)) + (d.tip ? '  -  ' + d.tip : '')); info.style.cssText = 'font-size:12px;margin:4px 0'; body.appendChild(info);
-  const br = el('div', 'row'); const del = el('button', 'btn', 'Delete block'); del.type = 'button'; del.onclick = () => { closeConfig(); doDelete(id); }; const cl = el('button', 'btn', 'Close'); cl.type = 'button'; cl.onclick = closeConfig; br.append(del, cl); body.appendChild(br);
+  // Group movement uses grid-unit offsets from the current selection; range controls work with mouse and touch.
+  const move = el('fieldset'); move.appendChild(el('legend', '', targets.length > 1 ? 'Move selection' : 'Move block'));
+  [['X', 0], ['Y', 1], ['Z', 2]].forEach(([label, axis]) => {
+    const row = el('div', 'row move-row'), lab = el('label', '', label); row.appendChild(lab);
+    const g = el('div', 'grow'), inp = el('input'); inp.type = 'range'; inp.min = -20; inp.max = 20; inp.step = 1; inp.value = 0; inp.setAttribute('aria-label', 'Move ' + label); g.appendChild(inp); row.appendChild(g);
+    const val = el('span', 'val', '0'); row.appendChild(val);
+    inp.addEventListener('pointerdown', () => startConfigMove(axis));
+    inp.addEventListener('input', () => { const n = +inp.value; val.textContent = n > 0 ? '+' + n : String(n); updateConfigMove(axis, n); });
+    const done = () => { finishConfigMove(inp); val.textContent = '0'; };
+    inp.addEventListener('change', done); inp.addEventListener('pointercancel', done); inp.addEventListener('blur', done);
+    move.appendChild(row);
+  });
+  body.appendChild(move);
+  const rot = el('fieldset'); rot.appendChild(el('legend', '', 'Rotate 90°'));
+  const tools = el('div', 'cfg-tools');
+  [['Rotate Y', 'y'], ['Tilt X', 'x'], ['Roll Z', 'z']].forEach(([label, axis]) => { const bt = el('button', 'btn', label); bt.type = 'button'; bt.onclick = () => rotateSelection(axis); tools.appendChild(bt); });
+  rot.appendChild(tools); body.appendChild(rot);
+  const info = el('div', 'cfg-note', targets.length + ' selected · ' + (sameType ? d.name : 'mixed block types') + (sameType ? ' · total mass ' + targets.reduce((sum, b) => sum + blockMass(b), 0).toFixed(1) : ''));
+  body.appendChild(info);
+  const br = el('div', 'row'); const del = el('button', 'btn', targets.length > 1 ? 'Delete selected' : 'Delete block'); del.type = 'button'; del.onclick = deleteSelection;
+  const cl = el('button', 'btn', 'Close'); cl.type = 'button'; cl.onclick = closeConfig; br.append(del, cl); body.appendChild(br);
   w.hidden = false;
-  const r = w.getBoundingClientRect(), small = innerWidth < 640;
-  let left = small ? (innerWidth - r.width) / 2 : cx + 18, top = small ? Math.max(36, (innerHeight - r.height) / 2) : cy - 20;
-  left = clamp(left, 4, Math.max(4, innerWidth - r.width - 4)); top = clamp(top, 34, Math.max(34, innerHeight - r.height - 30));
+  const r = w.getBoundingClientRect(), small = innerWidth < 760;
+  let left = small ? 6 : cx + 18, top = small ? 36 + (parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--safe-t')) || 0) : cy - 20;
+  left = clamp(left, 4, Math.max(4, innerWidth - r.width - 4)); top = clamp(top, 30, Math.max(30, innerHeight - Math.min(r.height, innerHeight * .48) - 8));
   w.style.left = left + 'px'; w.style.top = top + 'px';
   let drag = null;
   tb.addEventListener('pointerdown', e => { if (e.target === x) return; drag = { dx: e.clientX - w.offsetLeft, dy: e.clientY - w.offsetTop }; tb.setPointerCapture(e.pointerId); });
   tb.addEventListener('pointermove', e => { if (drag) { w.style.left = clamp(e.clientX - drag.dx, 0, innerWidth - 60) + 'px'; w.style.top = clamp(e.clientY - drag.dy, 28, innerHeight - 40) + 'px'; } });
-  tb.addEventListener('pointerup', () => drag = null);
+  tb.addEventListener('pointerup', () => drag = null); tb.addEventListener('pointercancel', () => drag = null);
 }
 for (const ev of ['pointerdown', 'wheel']) $('#cfg').addEventListener(ev, e => e.stopPropagation());
 
@@ -2673,7 +2843,6 @@ function frame(now) {
   updateEnv(dt, clockT);
   if (camera.position.y < WL) { scene.fog.near = 1; scene.fog.far = 70; scene.fog.color.setRGB(.1, .36, .5); } else { scene.fog.near = 220; scene.fog.far = 1700; }
   if (ghostDirty && S.mode === 'build') { ghostDirty = false; if (lastPointer.x != null && (!ptrs.size || (G1 && G1.type !== 'mouse'))) updateGhost(lastPointer.x, lastPointer.y); else if (lastPointer.x != null && ptrs.size && G1 && G1.type === 'mouse') { ghosts.forEach(g => g.visible = false); } else if (lastPointer.x == null) updateGhost(null); }
-  if (S.selected) updateSelBox();
   const tip = $('#cursorTip'); if (tip) { if (S.mode === 'build' && S.tool === 'place' && placement && lastPointer.x != null && !edit && ghosts[0].visible) { const d = BD[S.sel]; tip.hidden = false; tip.textContent = d.name + (placement.valid ? ' - click to place  (' + 'R / T / Y rotate' + ')' : ' - ' + placement.msg); tip.style.left = Math.min(innerWidth - 230, lastPointer.x + 16) + 'px'; tip.style.top = (lastPointer.y + 20) + 'px'; tip.style.background = placement.valid ? '#ffffe1' : '#ffd6d6'; } else tip.hidden = true; }
   renderer.render(scene, camera);
   fpsN++; fpsT += dt;
