@@ -899,7 +899,9 @@ const inRidgeZone = (x, z) => RIDGES.some(R => Math.abs(x - R.cx) < R.len + 25 &
     const joinTo = (pt) => { let best = null, bd = 14; for (const R of ROADS) for (let i = 0; i < R.P.length; i++) { const d = Math.hypot(R.P[i].x - pt.x, R.P[i].z - pt.z); if (d < bd) { bd = d; best = R.y[i]; } } return best; };
     if (!def.closed) { const a = joinTo(P[0]), b = joinTo(P[m - 1]); if (a != null) y[0] = a; if (b != null) y[m - 1] = b; }
     const pin = new Array(m).fill(null);
-    for (let i = 0; i < m; i++) { let bd = 1e9, by = 0; for (const O of ROADS) for (let j = 0; j < O.m; j += 2) { if (O.kind[j] !== 0) continue; const dx = O.P[j].x - P[i].x, dz = O.P[j].z - P[i].z, d2 = dx * dx + dz * dz; if (d2 < bd) { bd = d2; by = O.y[j]; } } bd = Math.sqrt(bd); if (bd < 90) { y[i] = lerp(y[i], by, smooth(90, 10, bd)); if (bd < 9) pin[i] = by; } }
+    for (let i = 0; i < m; i++) { let bd = 1e9, bO = null, bj = 0; for (const O of ROADS) for (let j = 0; j < O.m; j += 2) { const dx = O.P[j].x - P[i].x, dz = O.P[j].z - P[i].z, d2 = dx * dx + dz * dz; if (d2 < bd) { bd = d2; bO = O; bj = j; } } bd = Math.sqrt(bd);
+      if (bO && bd < 90) { let by = bO.y[bj], bb = bd; for (let q = -2; q < 2; q++) { const ja = bj + q, jb = bj + q + 1; if (!bO.closed && (ja < 0 || jb >= bO.m)) continue; const A = bO.P[(ja + bO.m) % bO.m], B = bO.P[(jb + bO.m) % bO.m], dx = B.x - A.x, dz = B.z - A.z, L2 = dx * dx + dz * dz || 1; let t = ((P[i].x - A.x) * dx + (P[i].z - A.z) * dz) / L2; t = t < 0 ? 0 : t > 1 ? 1 : t; const dd = Math.hypot(P[i].x - (A.x + dx * t), P[i].z - (A.z + dz * t)); if (dd <= bb) { bb = dd; by = lerp(bO.y[(ja + bO.m) % bO.m], bO.y[(jb + bO.m) % bO.m], t); } }
+        y[i] = lerp(y[i], by, smooth(90, 10, bb)); if (bb < 11) pin[i] = by; } }
     const maxS = .085 * 5;
     for (let pass = 0; pass < 4; pass++) { for (let i = 1; i < m; i++) if (pin[i] == null) y[i] = clamp(y[i], y[i - 1] - maxS, y[i - 1] + maxS); for (let i = m - 2; i >= 0; i--) if (pin[i] == null) y[i] = clamp(y[i], y[i + 1] - maxS, y[i + 1] + maxS); for (let i = 0; i < m; i++) if (pin[i] != null) y[i] = pin[i]; if (def.closed) { y[0] = y[m - 1] = (y[0] + y[m - 1]) / 2; } }
     // bridges over water
@@ -909,7 +911,7 @@ const inRidgeZone = (x, z) => RIDGES.some(R => Math.abs(x - R.cx) < R.len + 25 &
     const hillAvg = raw.map((_, i) => { let s = 0; for (let d = -8; d <= 8; d++) s += raw[idx(i + d)]; return s / 17; }); let t0 = -1;
     for (let i = 0; i <= m; i++) { const t = i < m && kind[i] === 0 && raw[i] - y[i] > 24 && hillAvg[i] - y[i] > 20; if (t && t0 < 0) t0 = i; if (!t && t0 >= 0) { if (i - t0 >= 8) for (let k = Math.max(0, t0 - 2); k <= Math.min(m - 1, i + 1); k++) if (kind[k] === 0) kind[k] = 2; t0 = -1; } }
     const R = { def, P, y, kind, m, closed: !!def.closed, half: def.w || 5.6 }; ROADS.push(R);
-    for (let i = 0; i < (R.closed ? m : m - 1); i++) { const a = P[i], b = P[(i + 1) % m]; const x0 = Math.min(a.x, b.x) - 16, x1 = Math.max(a.x, b.x) + 16, z0 = Math.min(a.z, b.z) - 16, z1 = Math.max(a.z, b.z) + 16;
+    for (let i = 0; i < (R.closed ? m : m - 1); i++) { const a = P[i], b = P[(i + 1) % m]; const x0 = Math.min(a.x, b.x) - 40, x1 = Math.max(a.x, b.x) + 40, z0 = Math.min(a.z, b.z) - 40, z1 = Math.max(a.z, b.z) + 40;
       for (let gx = Math.floor(x0 / SEG); gx <= Math.floor(x1 / SEG); gx++) for (let gz = Math.floor(z0 / SEG); gz <= Math.floor(z1 / SEG); gz++) { const k = gx + ',' + gz; let l = segGrid.get(k); if (!l) segGrid.set(k, l = []); l.push([R, i]); } }
   });
 })();
@@ -920,11 +922,11 @@ function roadAt(x, z) {
     const px = a.x + dx * t, pz = a.z + dz * t, d = Math.hypot(x - px, z - pz);
     if (d < bd) { bd = d; by = lerp(R.y[i], R.y[(i + 1) % R.m], t); bk = R.kind[i] === 1 && R.kind[(i + 1) % R.m] === 1 ? 1 : (R.kind[i] === 2 || R.kind[(i + 1) % R.m] === 2) ? 2 : 0; }
   }
-  return bd < 30 ? { d: bd, y: by, kind: bk } : null;
+  return bd < 36 ? { d: bd, y: by, kind: bk } : null;
 }
 function terrainH(x, z) {
   let h = baseFull(x, z); const r = roadAt(x, z);
-  if (r && r.kind !== 1) { const core = r.kind === 2 ? 12.5 : 6.4, fall = r.kind === 2 ? 5 : 12, w = smooth(core + fall, core, r.d); h = h * (1 - w) + (r.y - .18) * w; }
+  if (r && r.kind !== 1) { const core = r.kind === 2 ? 12.5 : 13, fall = r.kind === 2 ? 10 : 20, w = smooth(core + fall, core, r.d); h = h * (1 - w) + (r.y - .05) * w; }
   for (const R of RIDGES) { const dx = x - R.cx, dz = z - R.cz; const cw = smooth(R.w + 4, R.w - .5, Math.abs(dz)) * (1 - smooth(R.len - 6, R.len + 10, Math.abs(dx))); h *= 1 - cw; }
   return h;
 }
@@ -1053,12 +1055,13 @@ function basisQ(f, up) { const u = up.clone().sub(f.clone().multiplyScalar(up.do
 (function buildRoadMeshes() {
   loadStep('Paving roads, bridges and tunnels...', 12);
   const up = new THREE.Vector3(0, 1, 0);
+  const otherNear = (R0, x, z, d) => { for (const O of ROADS) { if (O === R0) continue; for (let j = 0; j < O.m; j += 2) { const dx = O.P[j].x - x, dz = O.P[j].z - z; if (dx * dx + dz * dz < d * d) return true; } } return false; };
   for (const R of ROADS) {
     const m = R.m, n = R.closed ? m + 1 : m, pos = new Float32Array(n * 6), uv = new Float32Array(n * 4), idx = []; let acc = 0;
     for (let k = 0; k < n; k++) {
       const i = k % m, a = R.P[(i - 1 + m) % m], b = R.P[(i + 1) % m]; const t = new THREE.Vector3(b.x - (R.closed || i > 0 ? a.x : R.P[i].x), 0, b.z - (R.closed || i > 0 ? a.z : R.P[i].z)).normalize();
       if (!R.closed && i === m - 1) t.set(R.P[i].x - a.x, 0, R.P[i].z - a.z).normalize();
-      const lf = up.clone().cross(t).normalize(), y = R.y[i] + (R.kind[i] === 1 ? .03 : .07);
+      const lf = up.clone().cross(t).normalize(), y = R.y[i] + (R.kind[i] === 1 ? .03 : .07) + (ROADS.indexOf(R) % 5) * .012;
       pos.set([R.P[i].x + lf.x * R.half, y, R.P[i].z + lf.z * R.half, R.P[i].x - lf.x * R.half, y, R.P[i].z - lf.z * R.half], k * 6);
       if (k > 0) { const p = R.P[(k - 1) % m]; acc += Math.hypot(R.P[i].x - p.x, R.P[i].z - p.z); }
       uv.set([0, acc / 10, 1, acc / 10], k * 4);
@@ -1068,7 +1071,7 @@ function basisQ(f, up) { const u = up.clone().sub(f.clone().multiplyScalar(up.do
     const mesh = new THREE.Mesh(g, roadMat); mesh.receiveShadow = true; mesh.frustumCulled = false; trackGroup.add(mesh);
     // solid road surface: boxes along the road, so driving never depends on the terrain triangles
     for (let sIdx = 0; sIdx < (R.closed ? m : m - 2); sIdx += 2) {
-      const e = R.closed ? (sIdx + 2) % m : sIdx + 2, ks = R.kind[sIdx], ke = R.kind[e]; if (ks === 1 || ke === 1) continue;
+      const e = R.closed ? (sIdx + 2) % m : sIdx + 2, ks = R.kind[sIdx], ke = R.kind[e]; if (ks === 1 && ke === 1) continue;
       const A = R.P[sIdx], Bp = R.P[e], ya = R.y[sIdx] + .06, yb = R.y[e] + .06, f = new THREE.Vector3(Bp.x - A.x, yb - ya, Bp.z - A.z), L = f.length(); if (L < .5) continue; f.normalize();
       const { q, u } = basisQ(f, up), mid = new THREE.Vector3((A.x + Bp.x) / 2, (ya + yb) / 2, (A.z + Bp.z) / 2).addScaledVector(u, -.6);
       addCollider(mid.x, mid.y, mid.z, (ks === 2 || ke === 2) ? TUN_W : 6.1, .6, L / 2 + .35, q);
@@ -1083,9 +1086,11 @@ function basisQ(f, up) { const u = up.clone().sub(f.clone().multiplyScalar(up.do
         if (kd === 1) {
           addStaticBox(mid.x - u.x * .5, mid.y - u.y * .5, mid.z - u.z * .5, R.half + .9, .5, L / 2 + .2, q);
           for (const sd of [-1, 1]) addStaticBox(mid.x + x.x * sd * (R.half + .8) + u.x * .6, mid.y + u.y * .6, mid.z + x.z * sd * (R.half + .8) + u.z * .6, .2, .65, L / 2 + .1, q, hazardMat);
-          if ((s - i) % 6 === 0) { const gy = terrainH(mid.x, mid.z), hgt = mid.y - 1.2 - gy; if (hgt > .6) addStaticBox(mid.x, gy + hgt / 2, mid.z, 1.5, hgt / 2, 1.5, null); }
+          if ((s - i) % 6 === 0) { const gy = terrainH(mid.x, mid.z), hgt = mid.y - 1.2 - gy; if (hgt > .6 && !otherNear(R, mid.x, mid.z, 16)) addStaticBox(mid.x, gy + hgt / 2, mid.z, 1.5, hgt / 2, 1.5, null); }
         } else {
-          addStaticBox(mid.x + u.x * 16, mid.y + u.y * 16, mid.z + u.z * 16, TUN_W + 7.5, 1.6, L / 2 + .2, q, rockMat);
+          addStaticBox(mid.x + u.x * 16, mid.y + u.y * 16, mid.z + u.z * 16, TUN_W + 7.5, 1.6, L / 2 + .9, q, rockMat);
+          if (!otherNear(R, mid.x, mid.z, 30)) for (const sd of [-1, 1]) addStaticBox(mid.x + x.x * sd * (TUN_W + 1.4) + u.x * 7, mid.y + x.y * sd * (TUN_W + 1.4) + u.y * 7, mid.z + x.z * sd * (TUN_W + 1.4) + u.z * 7, 1.5, 9, L / 2 + .9, q, rockMat);
+          if ((s - i) % 4 === 0 && !otherNear(R, mid.x, mid.z, 30)) { const rb = new THREE.Mesh(boxGeo(TUN_W * 2 + 2.6, .6, .9), matFor('#5a5f68')); rb.position.set(mid.x + u.x * 14.6, mid.y + u.y * 14.6, mid.z + u.z * 14.6); rb.quaternion.copy(q); trackGroup.add(rb); }
           if ((s - i) % 8 === 0) { const lm = new THREE.Mesh(boxGeo(1.6, .25, .5), glowMat); lm.position.set(mid.x + u.x * 14.1, mid.y + u.y * 14.1, mid.z + u.z * 14.1); lm.quaternion.copy(q); trackGroup.add(lm); }
           if ((s - i) % 16 === 0) caveSpots.push({ x: mid.x, y: mid.y + 10, z: mid.z, R: -1 });
         }
@@ -1103,6 +1108,9 @@ function basisQ(f, up) { const u = up.clone().sub(f.clone().multiplyScalar(up.do
   RIDGES.forEach((R, ri) => {
     const nSeg = Math.round(R.len * 1.3 / 10);
     for (let s = -nSeg; s <= nSeg; s++) addStaticBox(R.cx + s * 10, 17, R.cz, 5.2, 1.6, R.w + 5.5, null, rockMat);
+    for (const sd of [-1, 1]) addStaticBox(R.cx, 8.2, R.cz + sd * (R.w + 1.4), R.len * 1.3 + 5, 9, 1.5, null, rockMat);
+    for (let s = -Math.floor(R.len / 7); s <= Math.floor(R.len / 7); s++) { const lm = new THREE.Mesh(boxGeo(1.6, .25, .5), glowMat); lm.position.set(R.cx + s * 7, 15.2, R.cz); trackGroup.add(lm); }
+    if (ri === 0) for (let s = -3; s <= 3; s++) { const x = R.cx + s * 14, stl = matFor('#5a5f68'); for (const sd of [-1, 1]) { const pm = new THREE.Mesh(boxGeo(.8, 15.4, .8), stl); pm.position.set(x, 7.7, R.cz + sd * (R.w - .8)); trackGroup.add(pm); } const bm = new THREE.Mesh(boxGeo(.8, .8, R.w * 2), stl); bm.position.set(x, 15, R.cz); trackGroup.add(bm); }
     for (const dx of [-22, 0, 22]) for (const sd2 of [-1, 1]) {
       const x = R.cx + dx, z = R.cz + sd2 * (R.w - 1.2);
       const fm = new THREE.Mesh(new THREE.ConeGeometry(.4, 1.4, 8), new THREE.MeshBasicMaterial({ color: 0xffb347, transparent: true, opacity: .9, fog: false })); fm.position.set(x, 3, z); trackGroup.add(fm); torchFlames.push(fm);
@@ -1477,6 +1485,78 @@ const CHECKPOINTS = [[0, 5, -6], [-45, 13, -50], [-45, 7, -72], [0, 4, -125], [4
   // ===== BOULDER FIELDS
   for (let k = 0, n = 0; k < 900 && n < 260; k++) { const a = hash2(k, 401) * PI * 2, r = Math.sqrt(hash2(k, 402)) * 2050, x = Math.cos(a) * r, z = Math.sin(a) * r, h = T(x, z); if (h < 1.5 || roadDist(x, z) < 20) continue; n++;
     const rr = 2.5 + hash2(k, 403) * 6, m = new THREE.Mesh(new THREE.IcosahedronGeometry(rr, 1), rockMat); m.position.set(x, h + rr * .4, z); m.rotation.set(k, k * 2, 0); m.castShadow = true; trackGroup.add(m); addStaticSphere(x, h + rr * .4, z, rr * .9, m); }
+})();
+
+(function buildProvingGroundUpgrade() {
+  const PI = Math.PI, T = terrainH, mm = matFor, V = THREE.Vector3, up = new V(0, 1, 0);
+  const blk = (x, z, w, d, h, c, yo) => solid(x, z, w, h, d, typeof c === 'string' ? mm(c) : (c || concreteMat), yo);
+  const vis = (x, y, z, w, h, d, c, ry) => { const m = new THREE.Mesh(boxGeo(w, h, d), typeof c === 'string' ? mm(c) : c); m.position.set(x, y, z); if (ry) m.rotation.y = ry; m.castShadow = true; trackGroup.add(m); return m; };
+  // asphalt apron with bay lines and a painted start grid
+  { const tx = canvasTex(256, 128, (g, w, h) => { g.fillStyle = '#3a3d43'; g.fillRect(0, 0, w, h); for (let i = 0; i < 900; i++) { g.fillStyle = `rgba(${rnd() < .5 ? '255,255,255' : '0,0,0'},${rnd() * .07})`; g.fillRect(rnd() * w, rnd() * h, 2, 2); } g.fillStyle = '#e8e8e8'; for (let x = 8; x < w; x += 24) g.fillRect(x, 4, 2, 26); g.fillStyle = '#e6c94a'; g.fillRect(0, h - 6, w, 3); g.fillStyle = '#e8e8e8'; g.fillRect(w / 2 - 30, 52, 60, 3); g.fillRect(w / 2 - 30, 70, 60, 3); });
+    const pl = new THREE.Mesh(new THREE.PlaneGeometry(150, 70).rotateX(-PI / 2), new THREE.MeshLambertMaterial({ map: tx, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 })); pl.position.set(0, .12, 90); pl.receiveShadow = true; trackGroup.add(pl); }
+  // start/finish gantry with checkered banner
+  { const chk = canvasTex(128, 16, (g, w, h) => { for (let x = 0; x < 16; x++) for (let y = 0; y < 2; y++) { g.fillStyle = (x + y) % 2 ? '#111' : '#fff'; g.fillRect(x * 8, y * 8, 8, 8); } });
+    for (const sd of [-1, 1]) blk(sd * 15, 52, 2.4, 2.4, 13, '#2b2f36'); blk(0, 52, 34, 2.4, 2.4, '#c8453b', 11); vis(0, 10, 50.6, 28, 2.8, .2, new THREE.MeshLambertMaterial({ map: chk }));
+    for (let k = 0; k < 5; k++) vis(-12 + k * 6, 13.1, 52, 1, .5, 1, glowMat); }
+  // pit garage with roller doors + grandstand with roof
+  blk(50, 116, 56, 14, 8, '#c7ccd4'); blk(50, 116, 58, 16, .8, '#2b2f36', 8); for (let k = 0; k < 4; k++) vis(30 + k * 13.3, 3, 108.8, 10, 6, .3, ['#c8453b', '#2f6fb5', '#d9a21b', '#3f8a3a'][k]);
+  for (let r = 0; r < 5; r++) blk(-45, 108 + r * 3, 60, 3, 2.2, r % 2 ? '#b9bfc8' : '#9aa3ad', r * 2.2); blk(-45, 117, 62, 14, .8, '#c8453b', 14); for (const sd of [-1, 1]) blk(-45 + sd * 29, 122, 1.2, 1.2, 14, '#404040');
+  // tire walls, light masts and flags
+  for (const x of [-74, 74]) for (let k = 0; k < 10; k++) { blk(x, 58 + k * 6.4, 2.4, 5.4, 3, darkMat); vis(x, 3.1, 58 + k * 6.4, 2.5, .35, 5.5, k % 2 ? '#c8453b' : '#e8e8e8'); }
+  for (const [x, z] of [[-82, 58], [82, 58], [-84, 96], [84, 96]]) { blk(x, z, 1.4, 1.4, 20, '#4a4f58'); vis(x, 20.4, z, 5, .8, 1.8, glowMat); }
+  // vertical loop on the apron (enter from the south heading +z)
+  { const cx = 50, cz = 66, R = 11, w = 10, N = 28, drift = 12, f = new V(0, 0, 1), sx = new V(1, 0, 0), C = new V(cx, R, cz);
+    for (let k = 0; k < N; k++) { const a = (2 * PI - .1) * (k + .5) / N, da = (2 * PI - .1) / N, n = f.clone().multiplyScalar(-Math.sin(a)).addScaledVector(up, Math.cos(a)), t = f.clone().multiplyScalar(Math.cos(a)).addScaledVector(up, Math.sin(a)), pp = C.clone().addScaledVector(n, -R).addScaledVector(sx, drift * (k + .5) / N), c = pp.clone().addScaledVector(n, -.3), { q } = basisQ(t, n); addStaticBox(c.x, c.y, c.z, w / 2, .3, R * Math.tan(da / 2) + .4, q, concreteMat); }
+    POIS.push({ name: 'Stunt loop', x: cx, z: cz - 30, yaw: 0 }); vis(cx, .2, cz - 18, 10, .3, 24, '#e6c94a'); }
+  // chevron warning boards at the original ramps
+  for (const [x, z] of [[0, 44], [-45, -12], [65, -14], [-45, -94]]) for (const sd of [-1, 1]) { blk(x + sd * 9, z, .4, .4, 4, '#4a4f58'); vis(x + sd * 9, 4.4, z, 2.2, 1.6, .2, '#d9a21b'); }
+})();
+
+(function buildNearOverhaul() {
+  const PI = Math.PI, T = terrainH, mm = matFor, blk = (x, z, w, d, h, c, yo) => solid(x, z, w, h, d, typeof c === 'string' ? mm(c) : (c || concreteMat), yo);
+  const vis = (x, y, z, w, h, d, c, ry) => { const m = new THREE.Mesh(boxGeo(w, h, d), typeof c === 'string' ? mm(c) : c); m.position.set(x, y, z); if (ry) m.rotation.y = ry; m.castShadow = true; trackGroup.add(m); return m; };
+  const red = new THREE.MeshBasicMaterial({ color: 0xff3030, fog: false }), torch = new THREE.MeshBasicMaterial({ color: 0xffb347, fog: false }), cyan = new THREE.MeshBasicMaterial({ color: 0x6af0ff, fog: false });
+  const awn = ['#c8453b', '#2f6fb5', '#d9a21b', '#3f8a3a'], rock = (x, z, r) => { const y = T(x, z), m = new THREE.Mesh(new THREE.IcosahedronGeometry(r, 1), rockMat); m.position.set(x, y + r * .4, z); m.rotation.set(x, z, 0); m.castShadow = true; trackGroup.add(m); addStaticSphere(x, y + r * .4, z, r * .9, m); };
+  const post = (x, z, h, c) => blk(x, z, .5, .5, h, c || '#7a5230');
+  // ---- DOWNTOWN: parapets, rooftop plant, antennas, shop awnings, plaza lamps
+  for (let ix = -3; ix <= 3; ix++) for (let iz = -3; iz <= 3; iz++) { const bx = 420 + ix * 46, bz = 300 + iz * 46; if (roadDist(bx, bz) < 26 || (!ix && !iz)) continue;
+    const nr = 1 - Math.hypot(ix, iz) / 4.6, hh = 16 + hash2(ix + 9, iz + 4) * 40 + nr * nr * 85, w = 22 + hash2(ix, iz) * 8, d = 22 + hash2(iz, ix + 3) * 8, y = T(bx, bz);
+    vis(bx, y + hh + .5, bz, w + 1, 1, d + 1, '#404850'); vis(bx - w * .2, y + hh + 2.2, bz + d * .15, 5, 2.4, 4, '#9aa3ad'); vis(bx + w * .2, y + hh + 1.9, bz - d * .15, 3.5, 2, 3.5, '#8d939c');
+    if (hh > 55) { vis(bx, y + hh + 9, bz, .5, 16, .5, '#c8c8c8'); vis(bx, y + hh + 17.3, bz, .9, .9, .9, red); }
+    vis(bx, y + 4.6, bz - d / 2 - 1.6, w * .7, .4, 3.2, awn[(ix + iz + 9) % 4]); vis(bx, y + 1.5, bz - d / 2 - .1, w * .75, 3, .2, '#26354d'); }
+  for (const [sx, sz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) { blk(420 + sx * 19, 300 + sz * 19, .8, .8, 9, '#4a4f58'); vis(420 + sx * 19, T(420, 300) + 9.4, 300 + sz * 19, 1.6, .6, 1.6, glowMat); }
+  // ---- DESERT: gold capstones, obelisk avenue, camp
+  for (const [px, pz, h] of [[700, -150, 40], [790, -60, 23]]) { vis(px, T(px, pz) + h + 1.5, pz, 5, 3, 5, '#d9a21b'); }
+  for (let k = -2; k <= 2; k++) for (const sd of [-1, 1]) { const ox = 700 + sd * 55, oz = -150 + k * 30; blk(ox, oz, 4, 4, 24, '#d8c690'); vis(ox, T(ox, oz) + 25.5, oz, 2, 3, 2, '#d9a21b'); }
+  for (let k = 0; k < 3; k++) { const tx = 640 + k * 12, tz = -60; blk(tx, tz, 7, 7, 3.4, ['#e8e8e8', '#d9b48a', '#c8453b'][k]); vis(tx, T(tx, tz) + 4, tz, 5, .5, 5, '#8d7448', .8); }
+  // ---- ROCK ARCH: buttress boulders
+  for (let k = 0; k < 8; k++) rock(560 + Math.cos(k * .8) * 22, 130 + Math.sin(k * 2.1) * 12, 2.5 + hash2(k, 11) * 4);
+  // ---- SKI LODGE and jump: chimney, porch, racks, cabins, start tower
+  blk(-62, -722, 3, 3, 10, '#8d939c', 14); blk(-80, -736, 40, 6, .8, '#7a5230'); for (let k = 0; k < 5; k++) post(-96 + k * 8, -738, 6); for (let k = 0; k < 6; k++) { const m = vis(-98 + k * 3.2, T(-98, -742) + 2.4, -742, .25, 5.4, .5, k % 2 ? '#c8453b' : '#2f6fb5'); m.rotation.z = .22; }
+  for (const [cx, cz] of [[-135, -700], [-135, -735], [-20, -700]]) { blk(cx, cz, 14, 12, 6, '#7a5230'); vis(cx, T(cx, cz) + 7, cz, 16, .8, 14, '#c8453b'); vis(cx, T(cx, cz) + 2, cz - 6.1, 2.4, 3.6, .3, '#26354d'); }
+  blk(-200, -690, 6, 6, 18, '#5a3b22', 0); vis(-200, T(-200, -690) + 19, -690, 9, 1, 9, '#c8453b'); for (let k = 0; k < 6; k++) post(-210 + k * 4, -712, 3);
+  for (const [x, z] of [[170, -670], [210, -700], [150, -710], [230, -660]]) { addStaticBox(x, WL + 1.9, z, 2.2, 1.6, 2.2, null, mm('#7a5230')); vis(x, WL + 3.8, z, 5.2, .5, 5.2, '#c8453b'); }
+  // ---- JUNGLE TEMPLE: shrine columns, torches, vines, guardian stones
+  for (const [dx, dz] of [[-8, -8], [8, -8], [-8, 8], [8, 8]]) { blk(-650 + dx, -180 + dz, 2, 2, 11, rockMat, 27); vis(-650 + dx, T(-650, -180) + 39.3, -180 + dz, 1.2, .8, 1.2, torch); }
+  vis(-650, T(-650, -180) + 38.8, -180, 17, 1, 17, '#7a5230');
+  for (let k = 0; k < 22; k++) { const vx = -650 + (hash2(k, 21) - .5) * 60, vz = -180 + (k % 2 ? 1 : -1) * (30 - hash2(k, 22) * 8); vis(vx, T(vx, vz) + 6 + hash2(k, 23) * 8, vz, .5, 8 + hash2(k, 24) * 9, .5, '#2f6a2a'); }
+  for (const sd of [-1, 1]) { blk(-650 + sd * 12, -118, 4, 4, 12, rockMat); vis(-650 + sd * 12, T(-650, -118) + 13, -118, 3, 2, 3, torch); }
+  // ---- STANDING STONES: inner ring, altar crystal
+  for (let k = 0; k < 6; k++) { const a = k / 6 * PI * 2; blk(-330 + Math.cos(a) * 13, -320 + Math.sin(a) * 13, 2, 2, 5 + hash2(k, 31) * 3, rockMat); }
+  { const c = new THREE.Mesh(new THREE.OctahedronGeometry(2.4), cyan); c.scale.y = 1.8; c.position.set(-330, T(-330, -320) + 10.5, -320); trackGroup.add(c); }
+  // ---- AIRFIELD: parked aircraft, fuel tanks, tower cab roof + mast, hangar doors
+  for (let k = 0; k < 3; k++) { const x = -430 + k * 50, z = 296; addStaticBox(x, 5.4, z, 1.2, 1.2, 7, null, mm(['#e8e8e8', '#c8453b', '#2f6fb5'][k])); addStaticBox(x, 5.2, z - 1, 8, .25, 1.6, null, mm('#e8e8e8')); addStaticBox(x, 7.2, z + 6.2, 3, .2, 1, null, mm('#e8e8e8')); addStaticBox(x, 6.4, z + 6.4, .15, 1.4, .8, null, mm('#e8e8e8')); }
+  for (let k = 0; k < 3; k++) blk(-250 + k * 9, 305, 7, 7, 8, '#d8d8d8'); blk(-215, 220, 17, 17, 1, '#c8453b', 36); vis(-215, T(-215, 220) + 44, 220, .5, 14, .5, '#c8c8c8'); vis(-215, T(-215, 220) + 51.4, 220, 1, 1, 1, red);
+  for (const hx of [-470, -300]) for (let k = 0; k < 3; k++) vis(hx - 18 + k * 18, 4.1 + 6, 215 + 18.2, 14, 12, .3, ['#c8453b', '#2f6fb5', '#d9a21b'][k]);
+  // ---- LIGHTHOUSE: keeper's house, fence, rocks
+  blk(35, 745, 16, 12, 6, '#f2f2f2'); vis(35, T(35, 745) + 7, 745, 18, .8, 14, '#c8453b'); for (let k = 0; k < 14; k++) post(20 + k * 4.6, 725, 1.6, '#e8e8e8'); for (let k = 0; k < 7; k++) rock(95 + k * 6, 770 + (k % 2) * 8, 3 + hash2(k, 41) * 2.5);
+  // ---- WIND FARM: substation, fence, transformers
+  blk(240, -250, 14, 10, 5, '#8d939c'); for (let k = 0; k < 3; k++) blk(228 + k * 7, -236, 3, 3, 4, '#d9a21b'); for (let k = 0; k < 16; k++) post(222 + k * 3.4, -262, 2.2, '#4a4f58'); blk(250, -240, 1, 1, 22, '#c8c8c8');
+  // ---- VOLCANO BASE: visitor centre, gift shop, sign tower
+  blk(95, 455, 24, 16, 13, '#a39a8a', -6); vis(95, T(95, 455) + 7.6, 455, 26, 1, 18, '#c8453b'); blk(95, 430, 10, 8, 10, '#d9b48a', -4); blk(70, 470, 2, 2, 16, '#2b2f36'); vis(70, T(70, 470) + 15, 470, 10, 3, .6, '#d9a21b');
+  // ---- PROVING GROUND: centre-line dashes and lane signs
+  for (let z = 34; z > -120; z -= 12) vis(0, .14, z, .5, .04, 5, '#e6c94a');
+  vis(0, 8, -150, 10, 3, .6, '#d9a21b'); vis(70, 21.5, -110, 8, 3, .6, '#2f6fb5'); vis(-90, 19.5, -20, 8, 3, .6, '#c8453b');
 })();
 
 function resetProps() { for (const c of crates) { c.b.position.set(...c.p0); c.b.quaternion.set(0, 0, 0, 1); c.b.velocity.setZero(); c.b.angularVelocity.setZero(); } }
