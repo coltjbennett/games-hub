@@ -639,18 +639,25 @@ function cleanProps(type, p) {
   }
   return out;
 }
-function importData(arr) { // validates everything; returns number of blocks loaded
+function importData(arr) { // validate the incoming build before replacing the current one
   if (!Array.isArray(arr)) throw new Error('not a vehicle');
-  clearBlocks(); let n = 0, seat = false;
+  const accepted = [], occupied = new Set(); let seat = false;
   for (const o of arr) {
     if (!o || !BD[o.t] || !Array.isArray(o.a) || o.a.length !== 3 || !o.a.every(Number.isInteger) || !validRot(o.r)) continue;
-    if (o.t === 'seat') { if (seat) continue; }
-    if (S.blocks.size >= MAX_BLOCKS) break;
-    const fp = footprint(o.t, o.a, o.r); if (!cellsFree(fp)) continue;
+    if (o.t === 'seat' && seat) continue;
+    if (accepted.length >= MAX_BLOCKS) break;
+    const fp = footprint(o.t, o.a, o.r);
+    if (fp.some(c => !inBounds(c[0], c[1], c[2]) || occupied.has(ck(c[0], c[1], c[2])))) continue;
     const color = /^#[0-9a-f]{6}$/i.test(o.c) ? o.c : BD[o.t].color;
-    addBlock(o.t, o.a, o.r, color, o.p ? cleanProps(o.t, o.p) : null); n++; if (o.t === 'seat') seat = true;
+    accepted.push({ o, color, props: o.p ? cleanProps(o.t, o.p) : null, fp });
+    for (const c of fp) occupied.add(ck(c[0], c[1], c[2]));
+    if (o.t === 'seat') seat = true;
   }
-  return n;
+  // A malformed non-empty import must never erase the vehicle currently being edited.
+  if (arr.length && !accepted.length) throw new Error('vehicle contains no valid blocks');
+  clearBlocks();
+  for (const item of accepted) addBlock(item.o.t, item.o.a, item.o.r, item.color, item.props);
+  return accepted.length;
 }
 /* ---- undo / redo / autosave ---- */
 let autoTimer = 0;
@@ -1890,12 +1897,13 @@ function startDrive(keepProps) {
     const d = i.d;
     if (d.kind === 'thruster' || d.kind === 'prop') V.thrusters.push({ i, dir: vV(d.thrustDir).applyQuaternion(i.Q), prop: d.kind === 'prop', mult: d.mult || (d.kind === 'prop' ? .8 : 1), spin: 0, th: 0, p: i.b.props, rocket: !!d.rocket, fuel: i.b.props.fuel || 0 });
     else if (d.kind === 'wing') {
-      // Wing `area` is effective area per occupied cell; store the block's total area once.
+      // `area` is a tuned per-cell reference value. Scale it down toward the
+      // actual footprint so multi-cell wings do not create excessive lift/drag.
       const nIdx = d.nrm === 'x' ? 0 : 1;
       const spanAxis = nIdx === 0 ? 1 : 0;
       const span = Math.max(.5, (d.dims && d.dims[spanAxis]) || 1);
-      const area = Math.max(.1, (d.area || 1) * (d.cells ? d.cells.length : 1));
-      V.wings.push({ i, area, span, aspect: clamp(span * span / area, .5, 14), nIdx, p: i.b.props, side: i.rel.dot(Rt), lastAero: null });
+      const area = Math.max(.1, (d.area || 1) * (d.cells ? d.cells.length : 1) * .65);
+      V.wings.push({ i, area, span, aspect: clamp(span * span / area, .5, 14), nIdx, p: i.b.props, side: i.rel.dot(Rt), aeroRotVel: new V3(), aeroRotReady: false, aeroForce: new V3(), aeroForceReady: false, lastAero: null });
     }
     else if (d.kind === 'hover') V.hovers.push({ i, p: i.b.props, ray: new CANNON.RaycastResult() });
     else if (d.kind === 'gyro') V.gyros.push({ i, p: i.b.props, spin: 0 });
@@ -2082,8 +2090,19 @@ function applyVehicle(dt) {
       vJoint.applyQuaternion(q); vv.x += vJoint.x; vv.y += vJoint.y; vv.z += vJoint.z;
     }
 
-    // vRel is the surface's velocity through still air. Drag opposes this vector.
-    const vRel = new V3(vv.x, vv.y, vv.z).sub(V.aeroWind), speedSq = vRel.lengthSq();
+    // Keep translational momentum authoritative. Rotation and moving joints still
+    // affect local airflow, but cap and smooth that secondary component so tiny
+    // high-frequency body/hinge twitches cannot create enormous drag impulses.
+    const translational = new V3(body.velocity.x, body.velocity.y, body.velocity.z).sub(V.aeroWind);
+    const baseSpeed = translational.length();
+    const rotational = new V3(vv.x - body.velocity.x, vv.y - body.velocity.y, vv.z - body.velocity.z);
+    const rotLimit = Math.max(2.5, baseSpeed * .35);
+    const rotLen = rotational.length();
+    if (rotLen > rotLimit) rotational.multiplyScalar(rotLimit / rotLen);
+    const rotBlend = 1 - Math.exp(-dt * 18);
+    if (!w.aeroRotReady) { w.aeroRotVel.copy(rotational); w.aeroRotReady = true; }
+    else w.aeroRotVel.lerp(rotational, rotBlend);
+    const vRel = translational.clone().add(w.aeroRotVel), speedSq = vRel.lengthSq();
     if (speedSq < .04) { w.lastAero = { speed: Math.sqrt(speedSq), alpha: 0, cl: 0, cd: 0, lift: 0, drag: 0 }; continue; }
     const speed = Math.sqrt(speedSq), flowDir = vRel.clone().multiplyScalar(1 / speed);
     const nLocal = w.nIdx === 0 ? new V3(1, 0, 0) : new V3(0, 1, 0);
@@ -2111,12 +2130,12 @@ function applyVehicle(dt) {
     const cl = clLinear + (clPost - clLinear) * stallBlend;
 
     // Standard coefficient split: profile drag plus induced drag from lift.
-    const rho = 1.0; // Trailsmith world-unit air density; preserves the prior force scale at low AoA.
+    const rho = .82; // Game-scale air density; lower than the previous over-aggressive force scale.
     const qDyn = .5 * rho * speedSq;
-    const e = .78, cd0 = .035;
+    const e = .88, cd0 = .012;
     const cdInduced = (cl * cl) / (Math.PI * e * w.aspect);
-    const cdControl = .045 * controlDeflection * controlDeflection;
-    const cdStall = .75 * stallBlend * stallBlend;
+    const cdControl = .018 * controlDeflection * controlDeflection;
+    const cdStall = .32 * stallBlend * stallBlend;
     const cd = cd0 + cdInduced + cdControl + cdStall;
     const liftMag = qDyn * w.area * cl;
     const dragMag = qDyn * w.area * cd;
@@ -2126,7 +2145,12 @@ function applyVehicle(dt) {
     const liftLenSq = liftDir.lengthSq();
     const force = flowDir.clone().multiplyScalar(-dragMag);
     if (liftLenSq > 1e-8) force.add(liftDir.multiplyScalar(liftMag / Math.sqrt(liftLenSq)));
-    push(force, r);
+    // A short aerodynamic response time prevents one-frame angular/solver spikes
+    // from becoming visible impulses while keeping normal control response crisp.
+    const forceBlend = 1 - Math.exp(-dt * 24);
+    if (!w.aeroForceReady) { w.aeroForce.copy(force); w.aeroForceReady = true; }
+    else w.aeroForce.lerp(force, forceBlend);
+    push(w.aeroForce, r);
     w.lastAero = { speed, alpha: alphaEff, cl, cd, lift: Math.abs(liftMag), drag: dragMag, stall: stallBlend };
   }
   // ---- parachutes
@@ -2629,19 +2653,50 @@ function openSlots() {
     rowFor('Autosave', 'auto', false); for (let i = 1; i <= SLOT_COUNT; i++) rowFor('Slot ' + i, 'slot' + i, true);
   }, [['Close', null]]);
 }
-const encode = data => 'TS1:' + btoa(unescape(encodeURIComponent(JSON.stringify(data))));
-const decode = str => { const s = str.trim().replace(/^TS1:/, ''); return JSON.parse(decodeURIComponent(escape(atob(s)))); };
+const encode = data => {
+  const bytes = new TextEncoder().encode(JSON.stringify(data)); let binary = '';
+  // Chunk the conversion to avoid argument limits on larger builds.
+  for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return 'TS1:' + btoa(binary);
+};
+const decode = input => {
+  let s = String(input || '').trim();
+  s = s.replace(/^```(?:text|txt|json)?\s*/i, '').replace(/\s*```$/, '').trim();
+  if (s.startsWith('{') || s.startsWith('[')) {
+    const raw = JSON.parse(s);
+    if (!Array.isArray(raw) && (!raw || !Array.isArray(raw.b))) throw new Error('not a vehicle');
+    return raw;
+  }
+  s = s.replace(/^TS1:/i, '').replace(/[\r\n\t ]+/g, '');
+  const binary = atob(s), bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+  const data = JSON.parse(new TextDecoder().decode(bytes));
+  if (!Array.isArray(data) && (!data || !Array.isArray(data.b))) throw new Error('not a vehicle');
+  return data;
+};
+function copyExportText(ta) {
+  ta.focus(); ta.select();
+  if (typeof ta.setSelectionRange === 'function') ta.setSelectionRange(0, ta.value.length);
+  const fallback = () => {
+    try { const ok = document.execCommand && document.execCommand('copy'); say(ok ? 'Copied' : 'Select the code and copy it manually'); }
+    catch (_) { say('Select the code and copy it manually'); }
+  };
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(ta.value).then(() => say('Copied')).catch(fallback);
+  } else fallback();
+}
 function openExport() {
   showDialog('Export vehicle code', b => {
     b.appendChild(el('div', '', 'Copy this code to share your vehicle. Anyone can paste it into File > Import code.'));
     const ta = el('textarea'); ta.rows = 8; ta.readOnly = true; ta.value = encode(serializeAll()); b.appendChild(ta);
-    const c = el('button', 'btn', 'Copy to clipboard'); c.type = 'button'; c.style.marginTop = '6px'; c.onclick = () => { ta.select(); try { navigator.clipboard.writeText(ta.value).then(() => say('Copied')); } catch (_) { document.execCommand && document.execCommand('copy'); say('Copied'); } }; b.appendChild(c);
+    const c = el('button', 'btn', 'Copy to clipboard'); c.type = 'button'; c.style.marginTop = '6px'; c.onclick = () => copyExportText(ta); b.appendChild(c);
+    ta.addEventListener('click', () => { ta.focus(); ta.select(); });
   }, [['Close', null]]);
 }
 function openImport() {
   let ta;
-  showDialog('Import vehicle code', b => { b.appendChild(el('div', '', 'Paste a vehicle code below.')); ta = el('textarea'); ta.rows = 8; b.appendChild(ta); },
-    [['Import', () => { try { const data = decode(ta.value); pushUndo(); const n = importAll(data); changed(); say('Imported ' + n + ' blocks'); } catch (e) { say('That code is not a valid vehicle'); return false; } }], ['Cancel', null]]);
+  showDialog('Import vehicle code', b => { b.appendChild(el('div', '', 'Paste a vehicle code below. You can paste TS1 codes or raw exported JSON.')); ta = el('textarea'); ta.rows = 8; ta.placeholder = 'TS1:...'; b.appendChild(ta); },
+    [['Import', () => { try { const data = decode(ta.value); pushUndo(); const n = importAll(data); changed(); say('Imported ' + n + ' blocks'); } catch (e) { say('Import failed: invalid code or no valid blocks'); return false; } }], ['Cancel', null]]);
 }
 
 /* ---- config window / multi-selection editor (only available in Config tool) ---- */
