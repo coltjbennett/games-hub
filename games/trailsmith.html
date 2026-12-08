@@ -419,8 +419,8 @@ renderer.setPixelRatio(pixelScale);
 renderer.shadowMap.enabled = settings.shadows;
 renderer.shadowMap.type = THREE.PCFShadowMap;
 const scene = new THREE.Scene();
-const camera = new THREE.PerspectiveCamera(55, 1, 0.1, 2200);
-scene.fog = new THREE.Fog(0xcfe6f7, 160, 900);
+const camera = new THREE.PerspectiveCamera(55, 1, 0.1, 4200);
+scene.fog = new THREE.Fog(0xcfe6f7, 200, 1250);
 function resize() {
   const w = innerWidth, h = innerHeight;
   renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix();
@@ -436,7 +436,7 @@ const lampLights = [0, 1].map(() => { const l = new THREE.SpotLight(0xfff2d0, 0,
 const caveLights = [0, 1, 2, 3, 4, 5].map(() => { const l = new THREE.PointLight(0xffa24a, 0, 34, 1.6); scene.add(l); return l; });
 
 const skyU = { top: { value: new THREE.Color(0x3d7fd0) }, hor: { value: new THREE.Color(0xcfe6f7) }, low: { value: new THREE.Color(0x8fb08a) }, sunDir: { value: new THREE.Vector3(0, 1, 0) }, sunCol: { value: new THREE.Color(0xfff0c0) }, night: { value: 0 } };
-const sky = new THREE.Mesh(new THREE.SphereGeometry(1800, 32, 16), new THREE.ShaderMaterial({
+const sky = new THREE.Mesh(new THREE.SphereGeometry(3800, 32, 16), new THREE.ShaderMaterial({
   side: THREE.BackSide, depthWrite: false, fog: false, uniforms: skyU,
   vertexShader: 'varying vec3 vd; void main(){ vd = normalize(position); gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.0); }',
   fragmentShader: 'uniform vec3 top; uniform vec3 hor; uniform vec3 low; uniform vec3 sunDir; uniform vec3 sunCol; uniform float night; varying vec3 vd; void main(){ float y=vd.y; vec3 c = y>0.0 ? mix(hor, top, smoothstep(0.0,0.6,y)) : mix(hor, low, smoothstep(0.0,0.25,-y)); float s = max(dot(normalize(vd), normalize(sunDir)),0.0); c += sunCol*(pow(s,600.0)*2.0 + pow(s,8.0)*0.18); gl_FragColor = vec4(c,1.0); }'
@@ -813,17 +813,18 @@ world.addContactMaterial(new CANNON.ContactMaterial(mGround, mScrap, { friction:
    THE ISLAND: one height function (hills, mountains, deserts, canyons, snow, jungle, a volcano, lakes, sea,
    curvy roads with cuttings, bridges and tunnels) feeds the collision heightfield, the mesh and all scenery.
    ========================================================================== */
-const WS = 900, ES = 4.5, NG = Math.round(WS * 2 / ES) + 1, WL = -1.5;
+const WS = 1500, ES = 6, NG = Math.round(WS * 2 / ES) + 1, WL = -1.5;
 const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 function hash2(ix, iz) { let h = Math.imul(ix, 374761393) ^ Math.imul(iz, 668265263); h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; }
 function vnoise(x, z) { const ix = Math.floor(x), iz = Math.floor(z), fx = x - ix, fz = z - iz, u = fx * fx * (3 - 2 * fx), v = fz * fz * (3 - 2 * fz); const a = hash2(ix, iz), b = hash2(ix + 1, iz), c = hash2(ix, iz + 1), d = hash2(ix + 1, iz + 1); return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v; }
 function fbm(x, z, o = 5) { let s = 0, a = .5, f = 1; for (let i = 0; i < o; i++) { s += a * vnoise(x * f, z * f); f *= 2.03; a *= .5; } return s; }
-const LAKES = [{ x: -175, z: 55, r: 52, depth: -9 }, { x: 125, z: 165, r: 42, depth: -8 }, { x: 40, z: -255, r: 36, depth: -7 }, { x: -560, z: -250, r: 85, depth: -10 }, { x: 330, z: 480, r: 62, depth: -9 }, { x: 120, z: -580, r: 70, depth: -9 }, { x: 620, z: -340, r: 55, depth: -8 }, { x: 190, z: -690, r: 60, depth: -7 }, { x: -650, z: -430, r: 58, depth: -9 }];
+const LAKES = [{ x: -175, z: 55, r: 52, depth: -9 }, { x: 125, z: 165, r: 42, depth: -8 }, { x: 40, z: -255, r: 36, depth: -7 }, { x: -560, z: -250, r: 85, depth: -10 }, { x: 330, z: 480, r: 62, depth: -9 }, { x: 120, z: -580, r: 70, depth: -9 }, { x: 620, z: -340, r: 55, depth: -8 }, { x: 190, z: -690, r: 60, depth: -7 }, { x: -650, z: -430, r: 58, depth: -9 }, { x: -980, z: -650, r: 80, depth: -9 }, { x: 1050, z: -640, r: 70, depth: -8 }, { x: 1180, z: 150, r: 42, depth: -6 }, { x: 700, z: -1050, r: 90, depth: -9 }, { x: -520, z: -820, r: 70, depth: -8 }, { x: 150, z: 1000, r: 55, depth: -8 }, { x: -1000, z: 560, r: 60, depth: -8 }, { x: 1000, z: 650, r: 55, depth: -8 }];
 const RIDGES = [
   { cx: 185, cz: -60, sx: 26, sz: 75, amp: 44, w: 12.5, len: 46, name: 'Gate Tunnel' },
   { cx: -215, cz: -125, sx: 28, sz: 70, amp: 48, w: 15, len: 50, name: 'Crystal Cavern' }];
 const QX = -140, QZ = -265, VX = -170, VZ = 430;
-const FLATS = [{ x: -380, z: 262, rx: 270, rz: 34, h: 4, blend: 70 }, { x: 420, z: 300, rx: 150, rz: 150, h: 6, blend: 90 }, { x: -80, z: -720, rx: 60, rz: 60, h: null, blend: 60 }, { x: -650, z: -180, rx: 55, rz: 55, h: null, blend: 60 },
+const FLATS = [{ x: 800, z: 470, rx: 100, rz: 100, h: null, blend: 70 },{ x: 450, z: 950, rx: 160, rz: 110, h: null, blend: 70 },{ x: 1100, z: -300, rx: 90, rz: 90, h: null, blend: 70 },{ x: 980, z: 150, rx: 80, rz: 80, h: null, blend: 70 },{ x: -950, z: -100, rx: 70, rz: 70, h: null, blend: 70 },{ x: -1050, z: 350, rx: 70, rz: 70, h: null, blend: 70 },{ x: -800, z: 880, rx: 90, rz: 90, h: null, blend: 70 },{ x: -480, z: 980, rx: 90, rz: 90, h: null, blend: 70 },{ x: 950, z: 880, rx: 90, rz: 90, h: null, blend: 70 },{ x: -330, z: -1000, rx: 80, rz: 80, h: null, blend: 70 },{ x: 200, z: -1060, rx: 90, rz: 90, h: null, blend: 70 },{ x: 700, z: -830, rx: 70, rz: 70, h: null, blend: 70 },{ x: -100, z: 1240, rx: 90, rz: 90, h: null, blend: 70 },{ x: -700, z: -1000, rx: 60, rz: 60, h: null, blend: 70 },{ x: 1200, z: 520, rx: 60, rz: 60, h: null, blend: 70 },
+  { x: -380, z: 262, rx: 270, rz: 34, h: 4, blend: 70 }, { x: 420, z: 300, rx: 150, rz: 150, h: 6, blend: 90 }, { x: -80, z: -720, rx: 60, rz: 60, h: null, blend: 60 }, { x: -650, z: -180, rx: 55, rz: 55, h: null, blend: 60 },
   { x: 700, z: -150, rx: 70, rz: 70, h: null, blend: 70 }, { x: 70, z: 755, rx: 30, rz: 30, h: 3, blend: 35 }, { x: -330, z: -320, rx: 45, rz: 45, h: null, blend: 50 }, { x: 300, z: -300, rx: 70, rz: 70, h: null, blend: 60 }, { x: 560, z: 160, rx: 45, rz: 60, h: null, blend: 50 }];
 function biomeW(x, z) {
   const n = (fbm(x * .0011 + 50, z * .0011 + 20, 2) - .5) * 260;
@@ -842,7 +843,7 @@ function baseNoFlat(x, z) {
   const vr = Math.hypot(x - VX, z - VZ); h += 235 * Math.exp(-(vr * vr) / (2 * 125 * 125)) - 130 * Math.exp(-(vr * vr) / (2 * 36 * 36));
   h *= flat;
   for (const L of LAKES) { const r = Math.hypot(x - L.x, z - L.z), w = smooth(L.r, L.r * .4, r); h = h * (1 - w) + L.depth * w; }
-  const R = Math.hypot(x, z) + (fbm(x * .004 + 30, z * .004 + 9, 3) - .5) * 190; h = lerp(h, -18, smooth(770, 890, R));
+  const R = Math.hypot(x, z) + (fbm(x * .004 + 30, z * .004 + 9, 3) - .5) * 250; h = lerp(h, -18, smooth(1330, 1470, R));
   return h;
 }
 for (const f of FLATS) if (f.h == null) f.h = Math.max(2.5, baseNoFlat(f.x, f.z));
@@ -855,6 +856,7 @@ function baseFull(x, z) {
 }
 /* ---- roads ---- */
 const spiral = (() => { const o = []; for (let k = 0; k <= 64; k++) { const t = k / 64, r = 330 - 250 * t, a = -t * 2.4 * Math.PI * 2; o.push([VX + Math.cos(a) * r, VZ + Math.sin(a) * r]); } return o; })();
+const ROAD_DEFS_RING = [[60, 610], [330, 480], [520, 270], [610, 40], [560, -250], [390, -470], [120, -580], [-160, -600], [-420, -480], [-560, -250], [-610, 10], [-520, 300], [-300, 520], [-120, 610]], SITE_LIST = [[800, 470], [450, 950], [1100, -300], [980, 150], [-950, -100], [-1050, 350], [-800, 880], [-480, 980], [950, 880], [-330, -1000], [200, -1060], [700, -830], [-100, 1240], [-700, -1000], [1200, 520]];
 const ROAD_DEFS = [
   { name: 'Ring Road', closed: true, w: 5.6, pts: [[60, 610], [330, 480], [520, 270], [610, 40], [560, -250], [390, -470], [120, -580], [-160, -600], [-420, -480], [-560, -250], [-610, 10], [-520, 300], [-300, 520], [-120, 610]] },
   { name: 'Gate Road', pts: [[85, -60], [160, -60], [260, -60], [360, -120], [470, -60], [560, -250]] },
@@ -868,7 +870,14 @@ const ROAD_DEFS = [
   { name: 'Jungle Road', pts: [[-560, -250], [-600, -200], [-650, -180]] },
   { name: 'Lighthouse Road', pts: [[60, 610], [50, 690], [70, 755]] },
   { name: 'Windfarm Road', pts: [[390, -470], [340, -380], [300, -300]] }
-];
+].concat((() => {
+  const G = [], o = []; for (let k = 0; k < 24; k++) { const a = k * Math.PI / 12, r = 1130 + (hash2(k, 3) - .5) * 90; G.push([Math.cos(a) * r, Math.sin(a) * r]); }
+  o.push({ name: 'Grand Loop', closed: true, w: 6, pts: G });
+  const ring = ROAD_DEFS_RING, near = (x, z, L) => L.reduce((b, p) => Math.hypot(p[0] - x, p[1] - z) < Math.hypot(b[0] - x, b[1] - z) ? p : b);
+  for (let k = 0; k < 24; k += 3) { const g = G[k], a = near(g[0], g[1], ring); o.push({ name: 'Spur ' + k, pts: [a, [(a[0] * 2 + g[0]) / 3 + 20, (a[1] * 2 + g[1]) / 3 - 20], [(a[0] + g[0] * 2) / 3 - 20, (a[1] + g[1] * 2) / 3 + 20], g] }); }
+  for (const [x, z] of SITE_LIST) { const a = near(x, z, G.concat(ring)); o.push({ name: 'Site road', w: 5.2, pts: [a, [(a[0] + x) / 2 + 15, (a[1] + z) / 2 - 15], [x + (a[0] - x) * 55 / Math.hypot(a[0] - x, a[1] - z), z + (a[1] - z) * 55 / Math.hypot(a[0] - x, a[1] - z)]] }); }
+  return o;
+})());
 const ROADS = [], segGrid = new Map(), SEG = 64;
 const inRidgeZone = (x, z) => RIDGES.some(R => Math.abs(x - R.cx) < R.len + 25 && Math.abs(z - R.cz) < R.w + 14);
 (function buildRoads() {
@@ -884,8 +893,10 @@ const inRidgeZone = (x, z) => RIDGES.some(R => Math.abs(x - R.cx) < R.len + 25 &
     // join spur ends to the road they meet
     const joinTo = (pt) => { let best = null, bd = 14; for (const R of ROADS) for (let i = 0; i < R.P.length; i++) { const d = Math.hypot(R.P[i].x - pt.x, R.P[i].z - pt.z); if (d < bd) { bd = d; best = R.y[i]; } } return best; };
     if (!def.closed) { const a = joinTo(P[0]), b = joinTo(P[m - 1]); if (a != null) y[0] = a; if (b != null) y[m - 1] = b; }
+    const pin = new Array(m).fill(null);
+    for (let i = 0; i < m; i++) { let bd = 1e9, by = 0; for (const O of ROADS) for (let j = 0; j < O.m; j += 2) { if (O.kind[j] !== 0) continue; const dx = O.P[j].x - P[i].x, dz = O.P[j].z - P[i].z, d2 = dx * dx + dz * dz; if (d2 < bd) { bd = d2; by = O.y[j]; } } bd = Math.sqrt(bd); if (bd < 90) { y[i] = lerp(y[i], by, smooth(90, 10, bd)); if (bd < 9) pin[i] = by; } }
     const maxS = .085 * 5;
-    for (let pass = 0; pass < 3; pass++) { for (let i = 1; i < m; i++) y[i] = clamp(y[i], y[i - 1] - maxS, y[i - 1] + maxS); for (let i = m - 2; i >= 0; i--) y[i] = clamp(y[i], y[i + 1] - maxS, y[i + 1] + maxS); if (def.closed) { y[0] = y[m - 1] = (y[0] + y[m - 1]) / 2; } }
+    for (let pass = 0; pass < 4; pass++) { for (let i = 1; i < m; i++) if (pin[i] == null) y[i] = clamp(y[i], y[i - 1] - maxS, y[i - 1] + maxS); for (let i = m - 2; i >= 0; i--) if (pin[i] == null) y[i] = clamp(y[i], y[i + 1] - maxS, y[i + 1] + maxS); for (let i = 0; i < m; i++) if (pin[i] != null) y[i] = pin[i]; if (def.closed) { y[0] = y[m - 1] = (y[0] + y[m - 1]) / 2; } }
     // bridges over water
     const kind = new Array(m).fill(0); let i0 = -1;
     for (let i = 0; i <= m; i++) { const w = i < m && wet[i]; if (w && i0 < 0) i0 = i; if (!w && i0 >= 0) { const a = Math.max(0, i0 - 3), b = Math.min(m - 1, i - 1 + 3); if (i - i0 >= 3) { for (let k = a; k <= b; k++) { y[k] = lerp(y[a], y[b], (k - a) / Math.max(1, b - a)); kind[k] = 1; } } i0 = -1; } }
@@ -937,7 +948,7 @@ function terrainColor(x, z, h, slope, out) {
   if (B.arid > 0) { tmp.setRGB(.85 - n * .1, .72 - n * .1, .46 - n * .1); out.lerp(tmp, B.arid); }
   if (B.canyon > 0) { const band = Math.sin(h * .55 + n * 3) * .5 + .5; tmp.setRGB(.66 - band * .12, .34 - band * .08, .2); out.lerp(tmp, B.canyon * .9); }
   if (B.vol > 0) { tmp.setRGB(.17 + n2 * .1, .15 + n2 * .08, .14); out.lerp(tmp, B.vol * .9); }
-  let sand = 0; for (const L of LAKES) sand = Math.max(sand, smooth(L.r * 1.3, L.r * .95, Math.hypot(x - L.x, z - L.z))); sand *= smooth(4, 1, h); sand = Math.max(sand, smooth(3.5, .5, h) * smooth(600, 760, Math.hypot(x, z)));
+  let sand = 0; for (const L of LAKES) sand = Math.max(sand, smooth(L.r * 1.3, L.r * .95, Math.hypot(x - L.x, z - L.z))); sand *= smooth(4, 1, h); sand = Math.max(sand, smooth(3.5, .5, h) * smooth(1160, 1320, Math.hypot(x, z)));
   if (sand > 0) { tmp.setRGB(.78, .71, .5); out.lerp(tmp, sand); }
   if (h < -4) { tmp.setRGB(.32, .3, .26); out.lerp(tmp, smooth(-4, -8, h)); }
   const snow = Math.max(smooth(75, 105, h + n * 16), B.cold * smooth(2, 25, h + n * 10) * .95); if (snow > 0) { tmp.setRGB(.94, .96, 1); out.lerp(tmp, snow * (1 - smooth(.35, .6, slope))); }
@@ -948,7 +959,7 @@ function terrainColor(x, z, h, slope, out) {
 }
 const TMPC = new THREE.Color();
 (function buildTerrainMesh() {
-  const CH = 8, per = Math.ceil((NG - 1) / CH), mat = new THREE.MeshLambertMaterial({ vertexColors: true, map: detailTex }); terrain = new THREE.Group(); worldGroup.add(terrain);
+  const CH = 12, per = Math.ceil((NG - 1) / CH), mat = new THREE.MeshLambertMaterial({ vertexColors: true, map: detailTex }); terrain = new THREE.Group(); worldGroup.add(terrain);
   const c = new THREE.Color();
   for (let cj = 0; cj < CH; cj++) for (let ci = 0; ci < CH; ci++) {
     const i0 = ci * per, j0 = cj * per, i1 = Math.min(NG - 1, i0 + per), j1 = Math.min(NG - 1, j0 + per), w = i1 - i0 + 1, hh = j1 - j0 + 1;
@@ -1090,8 +1101,8 @@ let scenMeshes = {};
   let sd = 99; const r = () => (sd = (sd * 16807) % 2147483647) / 2147483647;
   const bushes = [], excl = FLATS.map(f => [f.x, f.z, Math.max(f.rx, f.rz) + 12]);
   const nearLake = (x, z) => { let m = 1e9; for (const L of LAKES) m = Math.min(m, Math.hypot(x - L.x, z - L.z) - L.r); return m; };
-  for (let x = -WS + 24; x < WS - 24; x += 9.5) for (let z = -WS + 24; z < WS - 24; z += 9.5) {
-    const px = x + (r() - .5) * 9, pz = z + (r() - .5) * 9, R = Math.hypot(px, pz); if (R > 810) continue;
+  for (let x = -WS + 24; x < WS - 24; x += 10.5) for (let z = -WS + 24; z < WS - 24; z += 10.5) {
+    const px = x + (r() - .5) * 9, pz = z + (r() - .5) * 9, R = Math.hypot(px, pz); if (R > 1370) continue;
     if (px > -105 && px < 100 && pz > -190 && pz < 140) { if (r() < .94) continue; }
     if (excl.some(e => Math.hypot(px - e[0], pz - e[1]) < e[2])) continue;
     if (roadDist(px, pz) < 14 || inRidgeZone(px, pz)) continue;
@@ -1099,15 +1110,15 @@ let scenMeshes = {};
     const e = 2, sl = Math.hypot(terrainH(px + e, pz) - terrainH(px - e, pz), terrainH(px, pz + e) - terrainH(px, pz - e)) / (2 * e);
     const B = biomeW(px, pz), q = fbm(px * .012 + 20, pz * .012 - 8, 3), u = r(), nl = nearLake(px, pz);
     let kind = null, sc = .8 + r() * 1.1;
-    if (sl > .8) { if (u < .25 && rockList.length < 900) rockList.push([px, h, pz, .9 + r() * 3, r() * 6.28]); continue; }
+    if (sl > .8) { if (u < .25 && rockList.length < 2400) rockList.push([px, h, pz, .9 + r() * 3, r() * 6.28]); continue; }
     if (B.vol > .45) { if (u < .06) rockList.push([px, h, pz, .6 + r() * 2.4, r() * 6.28]); else if (u < .07) kind = 'dead'; }
-    else if (B.arid > .55) { if (nl < 32 && h < 6 && u < .5) kind = 'palm'; else if (B.canyon < .5 && u < .035) kind = 'cactus'; else if (u < .045 && rockList.length < 900) rockList.push([px, h, pz, .7 + r() * 2.2, r() * 6.28]); else if (B.canyon > .5 && u < .05) kind = 'dead'; }
+    else if (B.arid > .55) { if (nl < 32 && h < 6 && u < .5) kind = 'palm'; else if (B.canyon < .5 && u < .035) kind = 'cactus'; else if (u < .045 && rockList.length < 2400) rockList.push([px, h, pz, .7 + r() * 2.2, r() * 6.28]); else if (B.canyon > .5 && u < .05) kind = 'dead'; }
     else if (B.cold > .5) { if (q > .4 && u < .24) kind = 'pine'; else if (u < .03) rockList.push([px, h, pz, .7 + r() * 2, r() * 6.28]); }
     else if (B.jung > .45) { if (u < .5) { kind = 'round'; sc = 1.2 + r() * 1.3; } else if (u < .58) kind = 'palm'; else if (u < .75) bushes.push([px, h, pz, .6 + r() * .9]); }
-    else if (R > 700 && h < 4 && u < .08) kind = 'palm';
+    else if (R > 1250 && h < 4 && u < .08) kind = 'palm';
     else if (q > .5) { if (u < .45) kind = u < .22 ? 'pine' : 'round'; else if (u < .55) bushes.push([px, h, pz, .5 + r() * .8]); }
-    else { if (u < .014) kind = u < .007 ? 'pine' : 'round'; else if (u < .05) bushes.push([px, h, pz, .5 + r() * .8]); else if (u < .06 && rockList.length < 900) rockList.push([px, h, pz, .6 + r() * 2, r() * 6.28]); }
-    if (kind && trees.length < 7500) trees.push({ x: px, y: h, z: pz, s: sc, k: kind, parts: [], fallen: false, hue: r() });
+    else { if (u < .014) kind = u < .007 ? 'pine' : 'round'; else if (u < .05) bushes.push([px, h, pz, .5 + r() * .8]); else if (u < .06 && rockList.length < 2400) rockList.push([px, h, pz, .6 + r() * 2, r() * 6.28]); }
+    if (kind && trees.length < 20000) trees.push({ x: px, y: h, z: pz, s: sc, k: kind, parts: [], fallen: false, hue: r() });
   }
   const d = new THREE.Object3D(), col = new THREE.Color(), by = k => trees.filter(t => t.k === k);
   const mkInst = (geo, mat, list, place, colorFn) => {
@@ -1231,14 +1242,107 @@ const CHECKPOINTS = [[0, 5, -6], [-45, 13, -50], [-45, 7, -72], [0, 4, -125], [4
   const slm = new THREE.Mesh(boxGeo(10, 3, 1.4), hazardMat); slm.castShadow = true; trackGroup.add(slm); movers.push({ b: sl, m: slm, kind: 'slide', x0: 20, amp: 14 });
   CHECKPOINTS.forEach((c, i) => { const rg = new THREE.Mesh(new THREE.TorusGeometry(4.6, .4, 10, 32), new THREE.MeshBasicMaterial({ color: 0xff9a1f, transparent: true, opacity: .85, fog: false })); const nx = CHECKPOINTS[(i + 1) % CHECKPOINTS.length]; rg.position.set(c[0], c[1], c[2]); rg.lookAt(nx[0], c[1], nx[2]); rg.visible = false; trackGroup.add(rg); rings.push(rg); });
 })();
+(function buildMegaWorld() {
+  loadStep('Building the outer lands...', 18);
+  const V = THREE.Vector3, up = new V(0, 1, 0), mm = matFor, T = terrainH, PI = Math.PI;
+  const qY = a => new THREE.Quaternion().setFromAxisAngle(up, a);
+  const stripe = [matFor('#d9a21b'), matFor('#c8453b'), matFor('#2f6fb5'), matFor('#e8e8e8')];
+  function oramp(x, y, z, yaw, w, L, deg, mat) { const th = deg * PI / 180, q = qY(yaw).multiply(new THREE.Quaternion().setFromAxisAngle(new V(1, 0, 0), -th)), f = new V(Math.sin(yaw), 0, Math.cos(yaw)), n = up.clone().applyQuaternion(q), c = new V(x, y, z).addScaledVector(f, L / 2 * Math.cos(th)).add(new V(0, L / 2 * Math.sin(th), 0)).addScaledVector(n, -.6); addStaticBox(c.x, c.y, c.z, w / 2, .6, L / 2, q, mat || concreteMat); return new V(x, y, z).addScaledVector(f, L * Math.cos(th)).add(new V(0, L * Math.sin(th), 0)); }
+  function arc(cx, cy, cz, yaw, R, a0, a1, w, N, drift, mat) { const f = new V(Math.sin(yaw), 0, Math.cos(yaw)), s = new V(Math.cos(yaw), 0, -Math.sin(yaw)), C = new V(cx, cy, cz);
+    for (let k = 0; k < N; k++) { const a = a0 + (a1 - a0) * (k + .5) / N, da = (a1 - a0) / N, n = f.clone().multiplyScalar(-Math.sin(a)).addScaledVector(up, Math.cos(a)), t = f.clone().multiplyScalar(Math.cos(a)).addScaledVector(up, Math.sin(a)), p = C.clone().addScaledVector(n, -R).addScaledVector(s, drift * (k + .5) / N), c = p.clone().addScaledVector(n, -.3), { q } = basisQ(t, n); addStaticBox(c.x, c.y, c.z, w / 2, .3, R * Math.tan(da / 2) + .4, q, mat || concreteMat); } }
+  const flat = (x, z, w, d, h, c, yo) => solid(x, z, w, h, d, c ? mm(c) : concreteMat, yo);
+  const cone = (x, z, c) => { const y = T(x, z), m = new THREE.Mesh(new THREE.ConeGeometry(.7, 1.6, 8).translate(0, .8, 0), mm(c || '#ff7a1a')); m.position.set(x, y, z); m.castShadow = true; trackGroup.add(m); addCollider(x, y + .8, z, .5, .8, .5); };
+  const crate = (x, y, z, s, c) => { const b = new CANNON.Body({ mass: 1.5 * s, material: mProp, linearDamping: .05 }); b.addShape(new CANNON.Box(new CANNON.Vec3(s / 2, s / 2, s / 2))); b.position.set(x, y + s / 2, z); b.collisionFilterGroup = PR; world.addBody(b); const m = new THREE.Mesh(boxGeo(s, s, s), mm(c || '#c28a45')); m.castShadow = true; trackGroup.add(m); crates.push({ b, m, p0: [x, y + s / 2, z] }); };
+  const poi = (name, x, z, yaw) => POIS.push({ name, x, z, yaw: yaw || 0 });
+  const spinner = (x, y, z, len, sp) => { const b = new CANNON.Body({ type: CANNON.Body.KINEMATIC, material: mGround }); b.addShape(new CANNON.Box(new CANNON.Vec3(len / 2, .7, .6))); b.position.set(x, y, z); b.collisionFilterGroup = GR; world.addBody(b); const m = new THREE.Mesh(boxGeo(len, 1.4, 1.2), hazardMat); trackGroup.add(m); movers.push({ b, m, kind: 'spin' }); };
+  const slider = (x, y, z, w, amp) => { const b = new CANNON.Body({ type: CANNON.Body.KINEMATIC, material: mGround }); b.addShape(new CANNON.Box(new CANNON.Vec3(w / 2, 1.5, .7))); b.position.set(x, y, z); b.collisionFilterGroup = GR; world.addBody(b); const m = new THREE.Mesh(boxGeo(w, 3, 1.4), hazardMat); trackGroup.add(m); movers.push({ b, m, kind: 'slide', x0: x, amp }); };
+  // ===== STUNT PARK (desert, 800,470)
+  { const X = 800, Z = 470, y = T(X, Z); poi('Stunt Park', X - 60, Z - 70, 0);
+    arc(X - 60, y + 16, Z - 40, 0, 16, 0, 2 * PI - .1, 9, 30, 11, concreteMat);
+    arc(X, y + 14, Z - 40, 0, 14, 0, PI / 2, 14, 9, 0); arc(X + 30, y + 14, Z - 40, PI, 14, 0, PI / 2, 14, 9, 0);
+    { const e = oramp(X + 60, y, Z - 70, 0, 12, 22, 24, stripe[0]); const q = flat(X + 60, Z - 20, 12, 10, 3); oramp(X + 60, y, Z + 20, 0, 12, 24, -16, stripe[1]); }
+    { const e = oramp(X + 30, y, Z + 40, PI / 2, 10, 20, 28, stripe[2]); oramp(X + 100, y + 12, Z + 40, PI / 2, 12, 26, -26, stripe[1]); poi('Gap jump', X + 20, Z + 40, PI / 2); }
+    for (let k = 0; k < 10; k++) cone(X - 80 + k * 9, Z + 30 + (k % 2 ? 4 : -4), k % 2 ? '#ffffff' : '#ff7a1a');
+    for (let k = 0; k < 12; k++) { const a = k / 12 * PI * 2, bx = X - 20 + Math.cos(a) * 34, bz = Z + 100 + Math.sin(a) * 34; oramp(bx, y + 7.4, bz, a + PI / 2 + PI / 2 * 0 + PI, 20, 30, -14, rockMat); }
+    flat(X - 20, Z + 100, 8, 8, 1); poi('Funnel bowl', X - 20, Z + 130, PI);
+    flat(X + 80, Z + 100, 4, 50, .8, '#7a5230', 3); oramp(X + 80, y, Z + 60, 0, 4, 10, 17, stripe[0]);
+    spinner(X + 60, y + 1.2, Z + 60, 18); slider(X + 100, y + 1.6, Z + 130, 10, 12);
+    for (let r = 0; r < 4; r++) for (let c = 0; c < 6; c++) crate(X - 70 + c * 1.6, r * 1.6, Z + 80, 1.6);
+  }
+  // ===== SPEEDWAY (450,950): banked oval + grandstand
+  { const X = 450, Z = 950, y = T(X, Z), rr = 70, ln = 90; poi('Speedway', X, Z - 80, PI / 2);
+    for (let k = 0; k < 28; k++) { const a = k / 28 * PI * 2, c = Math.cos(a), s = Math.sin(a), px = X + c * (ln + rr * .0) * (Math.abs(c) > .01 ? 1 : 1), pz = Z + s * 80; const m = new THREE.Mesh(boxGeo(2, 5, 8), k % 2 ? stripe[1] : stripe[3]); m.position.set(X + c * 128, y + 2.5, Z + s * 98); m.rotation.y = -a; m.castShadow = true; trackGroup.add(m); addCollider(X + c * 128, y + 2.5, Z + s * 98, 1.2, 2.5, 4, new THREE.Quaternion().setFromEuler(new THREE.Euler(0, -a, 0))); }
+    for (let r = 0; r < 6; r++) flat(X, Z - 125 - r * 3, 90, 3, 2.2, r % 2 ? '#b9bfc8' : '#9aa3ad', r * 2.2);
+    for (let k = 0; k < 10; k++) flat(X - 60 + k * 14, Z + 112, 3, 3, 14, '#e8e8e8');
+    for (let k = 0; k < 6; k++) cone(X - 30 + k * 12, Z + (k % 2 ? 6 : -6));
+    spinner(X, y + 1.4, Z, 26); }
+  // ===== RALLY MESA (1100,-300): dirt jumps + banked hairpin
+  { const X = 1100, Z = -300, y = T(X, Z); poi('Rally Mesa', X, Z + 60, PI);
+    for (let k = 0; k < 6; k++) { const e = oramp(X - 40 + (k % 2) * 40, y, Z + 50 - k * 28, PI, 14, 12, 14 + k * 3, rockMat); flat(X - 40 + (k % 2) * 40, Z + 50 - k * 28 - 18, 14, 6, .4); }
+    arc(X + 70, y + 20, Z - 20, PI / 2, 20, 0, PI / 2, 16, 12, 0, rockMat);
+    for (let k = 0; k < 8; k++) flat(X - 80, Z - 60 + k * 14, 5 + k % 3 * 3, 5, 5 + k * 1.5, '#a8663a');
+    for (let k = 0; k < 14; k++) crate(X + 20 + (k % 7) * 1.7, Math.floor(k / 7) * 1.7, Z + 70, 1.7, '#7a5230'); }
+  // ===== SPHINX RUINS (980,150)
+  { const X = 980, Z = 150; poi('Sphinx ruins', X, Z - 70, 0); flat(X, Z, 20, 44, 7, '#d8c690'); flat(X, Z - 30, 12, 14, 12, '#d8c690', 7); flat(X, Z - 40, 10, 6, 4, '#c9b27a', 12); flat(X, Z + 6, 16, 22, 16, '#d8c690', 7);
+    for (let k = 0; k < 10; k++) { flat(X - 36 + (k % 2) * 72, Z - 40 + (k >> 1) * 22, 5, 5, 26 - (k >> 1) * 3, '#d8c690'); flat(X - 36 + (k % 2) * 72, Z - 40 + (k >> 1) * 22, 6, 6, 1.4, '#c9b27a', 26 - (k >> 1) * 3); }
+    flat(X + 90, Z + 20, 6, 6, 40, '#2b2f36'); flat(X + 90, Z + 20, 3.5, 3.5, 10, '#d9a21b', 40); }
+  // ===== TREETOP VILLAGE (-950,-100): towers + plank bridges
+  { const X = -950, Z = -100; poi('Treetop village', X + 70, Z, -PI / 2);
+    for (let k = 0; k < 6; k++) { const px = X - 50 + (k % 3) * 50, pz = Z - 30 + (k >> 1) * 30 * (k > 2 ? 1 : 0) - 15 * (k < 3 ? 1 : -1); flat(px, pz, 10, 10, 1.2, '#7a5230', 16); flat(px, pz, 1.4, 1.4, 16, '#5a3b22'); flat(px, pz, 8, 8, 5, '#a8c4a2', 17.2); }
+    for (let k = 0; k < 2; k++) { flat(X - 25 + k * 50, Z - 15, 40, 2.4, .5, '#7a5230', 16.7); } oramp(X + 78, T(X + 78, Z - 15) , Z - 15, -PI / 2, 8, 34, 28, stripe[0]);
+    for (let k = 0; k < 8; k++) flat(X - 60 + k * 14, Z + 50, 12, 1.6, .5, '#7a5230', 2 + k * 1.2); }
+  // ===== COLOSSUS (-1050,350)
+  { const X = -1050, Z = 350; poi('The Colossus', X, Z - 80, PI);
+    const st = '#8d939c'; for (const sd of [-1, 1]) { flat(X + sd * 9, Z, 8, 10, 30, st); flat(X + sd * 9, Z - 4, 9, 14, 4, st); } flat(X, Z, 30, 14, 12, st, 30); flat(X, Z, 12, 12, 12, st, 42); flat(X, Z - 6, 6, 4, 4, st, 44); for (const sd of [-1, 1]) flat(X + sd * 20, Z, 8, 9, 34, st, 8);
+    for (let k = 0; k < 16; k++) { const a = k / 16 * PI * 2; flat(X + Math.cos(a) * 60, Z + Math.sin(a) * 60, 6, 6, 12 + hash2(k, 4) * 14, '#a39a8a'); } }
+  // ===== CASTLE (-800,880)
+  { const X = -800, Z = 880; poi('Castle', X, Z - 90, PI); const st = '#a39a8a';
+    for (let s = -1; s <= 1; s += 2) { flat(X + s * 50, Z + 48, 80, 4, 16, st); flat(X + s * 50, Z - 48, 80, 4, 16, st); flat(X + s * 50, Z - 48, 4, 96, 16, st).catch; }
+    for (const [dx, dz] of [[-48, -48], [48, -48], [-48, 48], [48, 48]]) { flat(X + dx, Z + dz, 12, 12, 30, st); flat(X + dx, Z + dz, 14, 14, 3, '#c8453b', 30); }
+    flat(X, Z, 18, 18, 38, st); flat(X, Z, 10, 10, 8, '#c8453b', 38);
+    oramp(X - 15, T(X, Z - 70), Z - 120, 0, 14, 40, 6, matFor('#7a5230')); }
+  // ===== FARM (-480,980)
+  { const X = -480, Z = 980; poi('Farm', X, Z - 60, PI); flat(X, Z, 30, 18, 12, '#c8453b'); flat(X, Z, 32, 20, 2, '#e8e8e8', 12); for (let k = 0; k < 3; k++) { flat(X + 40 + k * 10, Z - 10, 8, 8, 24, '#d8d8d8'); flat(X + 40 + k * 10, Z - 10, 9, 9, 3, '#8d939c', 24); }
+    for (let k = 0; k < 40; k++) { flat(X - 60 + k * 3, Z + 40, .5, .5, 1.5, '#7a5230'); }
+    for (let k = 0; k < 4; k++) { const wx = X - 60, wz = Z - 20 + k * 10; for (let h = 0; h < 4; h++) crate(wx, h * 1.5, wz, 1.5, '#d9b48a'); }
+    flat(X - 30, Z - 60, 4, 4, 22, '#e8e8e8'); { const g = new THREE.Group(), y = T(X - 30, Z - 60) + 22; g.position.set(X - 30, y, Z - 60); const rot = new THREE.Group(); g.add(rot); for (let b = 0; b < 4; b++) { const bl = new THREE.Mesh(boxGeo(2.4, 16, .3).clone().translate(0, 8, 0), mm('#f4f4f4')); bl.rotation.z = b * PI / 2; rot.add(bl); } trackGroup.add(g); windBlades.push({ rot, ph: 2 }); } }
+  // ===== PORT HAVEN (950,880): container stacks + cranes
+  { const X = 950, Z = 880; poi('Port Haven', X - 70, Z, -PI / 2); const cc = ['#c8453b', '#2f6fb5', '#d9a21b', '#3f8a3a', '#e8e8e8', '#7a5230'];
+    for (let r = 0; r < 5; r++) for (let c = 0; c < 4; c++) { const n = 1 + ((r * 7 + c * 3) % 3); for (let l = 0; l < n; l++) flat(X - 40 + r * 14, Z - 36 + c * 8, 12, 2.6, 2.6, cc[(r + c + l) % 6], l * 2.6); }
+    for (let k = 0; k < 2; k++) { const cx = X + 40 + k * 40; for (const dz of [-14, 14]) for (const dx of [-8, 8]) flat(cx + dx, Z + dz, 1.8, 1.8, 30, '#d9a21b'); flat(cx, Z, 20, 34, 2, '#d9a21b', 30); }
+    for (let k = 0; k < 16; k++) addStaticBox(X - 10 + k * 5, 2.2, Z + 70, 2.8, .4, 4, null, matFor('#7a5230')); }
+  // ===== ICE CASTLE (-330,-1000) and ICE ARENA (200,-1060)
+  { const X = -330, Z = -1000; poi('Ice castle', X, Z + 80, PI); const ic = new THREE.MeshLambertMaterial({ color: 0xcfe9ff, transparent: true, opacity: .85 });
+    for (let k = 0; k < 8; k++) { const a = k / 8 * PI * 2; for (let h = 0; h < 3; h++) solid(X + Math.cos(a) * 36, Z + Math.sin(a) * 36, 11 - h * 2.5, 12, 11 - h * 2.5, ic, h * 12); }
+    solid(X, Z, 16, 50, 16, ic); solid(X, Z, 9, 14, 9, ic, 50); for (let k = 0; k < 8; k++) { const a = k / 8 * PI * 2 + PI / 8; solid(X + Math.cos(a) * 36, Z + Math.sin(a) * 36, 18, 8, 3, ic); }
+    const X2 = 200, Z2 = -1060; poi('Ice arena', X2, Z2 + 70, PI); const ice = addStaticBox(X2, T(X2, Z2) - .2, Z2, 70, .5, 70, null, new THREE.MeshLambertMaterial({ color: 0xcfe9ff })); ice.material = mIce; ice.shapes[0].material = mIce;
+    for (let k = 0; k < 16; k++) { const a = k / 16 * PI * 2; flat(X2 + Math.cos(a) * 45, Z2 + Math.sin(a) * 45, 4, 4, 5 + (k % 3) * 3, '#a8d0f0', .3); } }
+  // ===== BOBSLED RUN (700,-830)
+  { const X = 700, Z = -830, y = T(X, Z); poi('Bobsled run', X, Z - 40, 0); for (let k = 0; k < 5; k++) { oramp(X + (k % 2 ? 14 : -14), y + 16 - k * 3, Z + k * 36, 0, 16, 38, -4, new THREE.MeshLambertMaterial({ color: 0xdff0ff })); flat(X + (k % 2 ? 26 : -26), Z + k * 36 + 18, 3, 38, 3, '#a8d0f0'); } oramp(X, y + 3, Z + 190, 0, 14, 24, 22, stripe[2]); }
+  // ===== BEACH FUNFAIR (-100,1240): ferris wheel, pier, coaster-style humps
+  { const X = -100, Z = 1240, y = T(X, Z); poi('Beach funfair', X, Z - 60, PI);
+    for (const sd of [-1, 1]) flat(X + sd * 8, Z, 1.6, 8, 4, '#c8453b'); { const g = new THREE.Group(); g.position.set(X, y + 30, Z); const rot = new THREE.Group(); g.add(rot); const ring = new THREE.Mesh(new THREE.TorusGeometry(24, .5, 8, 40), mm('#e8e8e8')); rot.add(ring); for (let k = 0; k < 8; k++) { const a = k / 8 * PI * 2, sp = new THREE.Mesh(boxGeo(.3, 48, .3), mm('#e8e8e8')); sp.rotation.z = a; rot.add(sp); const gd = new THREE.Mesh(boxGeo(3, 2.4, 3), mm(['#c8453b', '#2f6fb5', '#d9a21b', '#3f8a3a'][k % 4])); gd.position.set(Math.cos(a) * 24, Math.sin(a) * 24, 0); rot.add(gd); } trackGroup.add(g); windBlades.push({ rot, ph: 1 }); }
+    flat(X, Z + 4, 6, 6, 32, '#c8453b', 0).catch; for (let k = 0; k < 5; k++) { flat(X - 70 + k * 18, Z + 30, 10, 10, 5, ['#d9a21b', '#c8453b', '#2f6fb5'][k % 3]); flat(X - 70 + k * 18, Z + 30, 11, 11, 1, '#e8e8e8', 5); }
+    for (let k = 0; k < 24; k++) addStaticBox(X + 80, 2.2, Z + 10 - k * 5 + 40, 3, .4, 2.6, null, matFor('#7a5230')); for (let k = 0; k < 8; k++) oramp(X - 70 + k * 18, y, Z - 40 + (k % 2) * 3, 0, 8, 14, 12 + k * 2, stripe[k % 4]); }
+  // ===== OASIS + wide scenery
+  poi('Oasis', 1180, 100, PI); poi('Sky rings', 300, 700, 0);
+  // floating sky ring gauntlet + hot air balloons (fly through them!)
+  { const rm = new THREE.MeshBasicMaterial({ color: 0x7affc8, transparent: true, opacity: .8, fog: false }); for (let k = 0; k < 24; k++) { const a = k / 24 * PI * 2 * 1.5, r = 260 + k * 14, x = 300 + Math.cos(a) * r, z = 700 + Math.sin(a) * r * .6, g = new THREE.Mesh(new THREE.TorusGeometry(10 + (k % 3) * 2, .9, 8, 28), rm); g.position.set(x, T(x, z) + 30 + k * 8, z); g.rotation.y = -a + PI / 2; trackGroup.add(g); }
+    for (let k = 0; k < 30; k++) { const x = (hash2(k, 71) - .5) * 2800, z = (hash2(k, 72) - .5) * 2800, y = 120 + hash2(k, 73) * 160, g = new THREE.Group(); g.position.set(x, y, z); const sc = 1 + hash2(k, 74) * .8; const b = new THREE.Mesh(new THREE.SphereGeometry(10 * sc, 14, 10), new THREE.MeshLambertMaterial({ color: new THREE.Color().setHSL(hash2(k, 75), .7, .55) })); g.add(b); const bk = new THREE.Mesh(boxGeo(3 * sc, 2.4 * sc, 3 * sc), mm('#7a5230')); bk.position.y = -13 * sc; g.add(bk); trackGroup.add(g); }
+    // giant snowmen, mega mushrooms, rock spires: cheap landmark scenery
+    const sn = [[-200, -1150], [450, -1000], [-900, -1100], [900, -1000]]; for (const [x, z] of sn) { const y = T(x, z); for (const [r, h, c] of [[14, 12, '#f4f8ff'], [10, 32, '#f4f8ff'], [7, 46, '#f4f8ff']]) { const m = new THREE.Mesh(new THREE.SphereGeometry(r, 16, 12), mm(c)); m.position.set(x, y + h, z); m.castShadow = true; trackGroup.add(m); } addCollider(x, y + 16, z, 12, 16, 12); const nz = new THREE.Mesh(new THREE.ConeGeometry(1.5, 8, 8).rotateX(PI / 2), mm('#ff7a1a')); nz.position.set(x, y + 46, z + 8); trackGroup.add(nz); }
+    for (let k = 0; k < 14; k++) { const x = -1250 + hash2(k, 81) * 700, z = -450 + hash2(k, 82) * 1100, y = T(x, z); if (y < 1 || roadDist(x, z) < 20) continue; const m = new THREE.Mesh(new THREE.SphereGeometry(12, 12, 8, 0, PI * 2, 0, PI / 2), mm(['#c8453b', '#d65fa5', '#6aa8ff'][k % 3])); m.scale.set(1.4, 1, 1.4); m.position.set(x, y + 14, z); trackGroup.add(m); const st = new THREE.Mesh(new THREE.CylinderGeometry(4, 5, 14, 10).translate(0, 7, 0), mm('#f4f0e0')); st.position.set(x, y, z); trackGroup.add(st); addCollider(x, y + 7, z, 4.5, 7, 4.5); }
+    for (let k = 0; k < 30; k++) { const x = 600 + hash2(k, 91) * 700, z = -700 + hash2(k, 92) * 500, y = T(x, z); if (roadDist(x, z) < 20 || y < 2) continue; const h = 20 + hash2(k, 93) * 40; solid(x, z, 8 + hash2(k, 94) * 6, h, 8 + hash2(k, 95) * 6, rockMat); } }
+})();
+
 function resetProps() { for (const c of crates) { c.b.position.set(...c.p0); c.b.quaternion.set(0, 0, 0, 1); c.b.velocity.setZero(); c.b.angularVelocity.setZero(); } }
 function syncProps() { for (const c of crates) { c.m.position.copy(c.b.position); c.m.quaternion.copy(c.b.quaternion); } for (const m of movers) { m.m.position.copy(m.b.position); m.m.quaternion.copy(m.b.quaternion); } }
 function updateMovers(t) { for (const m of movers) { if (m.kind === 'spin') { m.b.angularVelocity.set(0, 1.3, 0); m.b.quaternion.setFromEuler(0, t * 1.3, 0); } else { const x = m.x0 + Math.sin(t * .7) * m.amp; m.b.velocity.set(Math.cos(t * .7) * .7 * m.amp, 0, 0); m.b.position.x = x; } } }
 resetProps(); syncProps(); streamStatics(0, 0, true);
 const cloudTex = canvasTex(128, 128, (g) => { const gr = g.createRadialGradient(64, 64, 4, 64, 64, 62); gr.addColorStop(0, 'rgba(255,255,255,.95)'); gr.addColorStop(.5, 'rgba(255,255,255,.5)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = gr; g.fillRect(0, 0, 128, 128); });
-const clouds = []; for (let i = 0; i < 40; i++) { const m = new THREE.SpriteMaterial({ map: cloudTex, transparent: true, opacity: .8, depthWrite: false, fog: false, color: 0xffffff }); const s = new THREE.Sprite(m); s.position.set((hash2(i, 1) - .5) * 2600, 260 + hash2(i, 2) * 160, (hash2(i, 3) - .5) * 2600); s.scale.set(190 + hash2(i, 4) * 260, 70 + hash2(i, 5) * 50, 1); scene.add(s); clouds.push(s); }
+const clouds = []; for (let i = 0; i < 80; i++) { const m = new THREE.SpriteMaterial({ map: cloudTex, transparent: true, opacity: .8, depthWrite: false, fog: false, color: 0xffffff }); const s = new THREE.Sprite(m); s.position.set((hash2(i, 1) - .5) * 4400, 260 + hash2(i, 2) * 160, (hash2(i, 3) - .5) * 4400); s.scale.set(190 + hash2(i, 4) * 260, 70 + hash2(i, 5) * 50, 1); scene.add(s); clouds.push(s); }
 function teleportTo(p) { let bx = p.x, bz = p.z, bd = 45; for (const R of ROADS) for (let i = 0; i < R.m; i += 2) { const d = Math.hypot(R.P[i].x - p.x, R.P[i].z - p.z); if (d < bd) { bd = d; bx = R.P[i].x; bz = R.P[i].z; } } spawnPoint.set(bx, 0, bz); spawnYaw = p.yaw || 0; if (S.mode === 'drive') respawnVehicle(); else toDrive(); say('Teleported to ' + p.name); }
-function biomeName(x, z) { const B = biomeW(x, z), R = Math.hypot(x, z); if (R > 830) return 'Open sea'; if (B.vol > .5) return 'Volcano'; if (Math.hypot(x - 420, z - 300) < 190) return 'Downtown'; if (B.canyon > .5) return 'Canyon'; if (B.arid > .55) return 'Desert'; if (B.cold > .5) return 'Snowfields'; if (B.jung > .5) return 'Jungle'; if (x > -100 && x < 95 && z > -185 && z < 135) return 'Proving ground'; if (terrainH(x, z) > 90) return 'Mountains'; return 'Meadows'; }
+function biomeName(x, z) { const B = biomeW(x, z), R = Math.hypot(x, z); if (R > 1390) return 'Open sea'; if (B.vol > .5) return 'Volcano'; if (Math.hypot(x - 420, z - 300) < 190) return 'Downtown'; if (B.canyon > .5) return 'Canyon'; if (B.arid > .55) return 'Desert'; if (B.cold > .5) return 'Snowfields'; if (B.jung > .5) return 'Jungle'; if (x > -100 && x < 95 && z > -185 && z < 135) return 'Proving ground'; if (terrainH(x, z) > 90) return 'Mountains'; return 'Meadows'; }
 function hazards(dt) {
   if (!veh || veh.wrecked || !lavaPos) return; const p = veh.body.position;
   if (Math.hypot(p.x - lavaPos.x, p.z - lavaPos.z) < 26 && p.y < lavaPos.y + 4 && settings.damage) { const live = veh.info.filter(i => !i.dead); if (live.length) { const i = live[(Math.random() * live.length) | 0]; i.hp -= 90 * dt; updateTint(i); if (i.hp <= 0) { breakBlock(i); cascadeBreaks(); } } }
