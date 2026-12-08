@@ -813,21 +813,22 @@ world.addContactMaterial(new CANNON.ContactMaterial(mGround, mScrap, { friction:
    THE ISLAND: one height function (hills, mountains, deserts, canyons, snow, jungle, a volcano, lakes, sea,
    curvy roads with cuttings, bridges and tunnels) feeds the collision heightfield, the mesh and all scenery.
    ========================================================================== */
-const WS = 1500, ES = 6, NG = Math.round(WS * 2 / ES) + 1, WL = -1.5;
+const WS = 2400, ES = 7.5, NG = Math.round(WS * 2 / ES) + 1, WL = -1.5;
 // Keep the vehicle inside the heightfield, but let it reach the full outer road loop and landmarks.
 const OOB_RADIUS = WS - 36;
 const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 function hash2(ix, iz) { let h = Math.imul(ix, 374761393) ^ Math.imul(iz, 668265263); h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; }
 function vnoise(x, z) { const ix = Math.floor(x), iz = Math.floor(z), fx = x - ix, fz = z - iz, u = fx * fx * (3 - 2 * fx), v = fz * fz * (3 - 2 * fz); const a = hash2(ix, iz), b = hash2(ix + 1, iz), c = hash2(ix, iz + 1), d = hash2(ix + 1, iz + 1); return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v; }
 function fbm(x, z, o = 5) { let s = 0, a = .5, f = 1; for (let i = 0; i < o; i++) { s += a * vnoise(x * f, z * f); f *= 2.03; a *= .5; } return s; }
-const LAKES = [{ x: -175, z: 55, r: 52, depth: -9 }, { x: 125, z: 165, r: 42, depth: -8 }, { x: 40, z: -255, r: 36, depth: -7 }, { x: -560, z: -250, r: 85, depth: -10 }, { x: 330, z: 480, r: 62, depth: -9 }, { x: 120, z: -580, r: 70, depth: -9 }, { x: 620, z: -340, r: 55, depth: -8 }, { x: 190, z: -690, r: 60, depth: -7 }, { x: -650, z: -430, r: 58, depth: -9 }, { x: -980, z: -650, r: 80, depth: -9 }, { x: 1050, z: -640, r: 70, depth: -8 }, { x: 1180, z: 150, r: 42, depth: -6 }, { x: 700, z: -1050, r: 90, depth: -9 }, { x: -520, z: -820, r: 70, depth: -8 }, { x: 150, z: 1000, r: 55, depth: -8 }, { x: -1000, z: 560, r: 60, depth: -8 }, { x: 1000, z: 650, r: 55, depth: -8 }];
+const LAKES = [{ x: -175, z: 55, r: 52, depth: -9 }, { x: 125, z: 165, r: 42, depth: -8 }, { x: 40, z: -255, r: 36, depth: -7 }, { x: -560, z: -250, r: 85, depth: -10 }, { x: 330, z: 480, r: 62, depth: -9 }, { x: 120, z: -580, r: 70, depth: -9 }, { x: 620, z: -340, r: 55, depth: -8 }, { x: 190, z: -690, r: 60, depth: -7 }, { x: -650, z: -430, r: 58, depth: -9 }, { x: -980, z: -650, r: 80, depth: -9 }, { x: 1050, z: -640, r: 70, depth: -8 }, { x: 1180, z: 150, r: 42, depth: -6 }, { x: 700, z: -1050, r: 90, depth: -9 }, { x: -520, z: -820, r: 70, depth: -8 }, { x: 150, z: 1000, r: 55, depth: -8 }, { x: -1000, z: 560, r: 60, depth: -8 }, { x: 1000, z: 650, r: 55, depth: -8 },{ x: 1500, z: -1100, r: 95, depth: -9 },{ x: 1550, z: -300, r: 70, depth: -8 },{ x: -1500, z: 600, r: 80, depth: -9 },{ x: 900, z: 1500, r: 75, depth: -8 },{ x: -900, z: 1550, r: 70, depth: -8 },{ x: -1500, z: -700, r: 85, depth: -9 },{ x: 1300, z: -1500, r: 80, depth: -9 },{ x: -300, z: -1500, r: 75, depth: -8 },{ x: 600, z: -1550, r: 70, depth: -8 },{ x: 1700, z: 900, r: 70, depth: -8 },{ x: -1750, z: 900, r: 60, depth: -8 },{ x: 300, z: 1550, r: 70, depth: -8 },{ x: -1100, z: -1000, r: 70, depth: -8 },{ x: 1100, z: 1150, r: 60, depth: -8 }];
 const RIDGES = [
   { cx: 185, cz: -60, sx: 26, sz: 75, amp: 44, w: 12.5, len: 46, name: 'Gate Tunnel' },
   { cx: -215, cz: -125, sx: 28, sz: 70, amp: 48, w: 15, len: 50, name: 'Crystal Cavern' }];
 const QX = -140, QZ = -265, VX = -170, VZ = 430;
 const FLATS = [{ x: 800, z: 470, rx: 100, rz: 100, h: null, blend: 70 },{ x: 450, z: 950, rx: 160, rz: 110, h: null, blend: 70 },{ x: 1100, z: -300, rx: 90, rz: 90, h: null, blend: 70 },{ x: 980, z: 150, rx: 80, rz: 80, h: null, blend: 70 },{ x: -950, z: -100, rx: 70, rz: 70, h: null, blend: 70 },{ x: -1050, z: 350, rx: 70, rz: 70, h: null, blend: 70 },{ x: -800, z: 880, rx: 90, rz: 90, h: null, blend: 70 },{ x: -480, z: 980, rx: 90, rz: 90, h: null, blend: 70 },{ x: 950, z: 880, rx: 90, rz: 90, h: null, blend: 70 },{ x: -330, z: -1000, rx: 80, rz: 80, h: null, blend: 70 },{ x: 200, z: -1060, rx: 90, rz: 90, h: null, blend: 70 },{ x: 700, z: -830, rx: 70, rz: 70, h: null, blend: 70 },{ x: -100, z: 1240, rx: 90, rz: 90, h: null, blend: 70 },{ x: -700, z: -1000, rx: 60, rz: 60, h: null, blend: 70 },{ x: 1200, z: 520, rx: 60, rz: 60, h: null, blend: 70 },
   { x: -380, z: 262, rx: 270, rz: 34, h: 4, blend: 70 }, { x: 420, z: 300, rx: 150, rz: 150, h: 6, blend: 90 }, { x: -80, z: -720, rx: 60, rz: 60, h: null, blend: 60 }, { x: -650, z: -180, rx: 55, rz: 55, h: null, blend: 60 },
-  { x: 700, z: -150, rx: 70, rz: 70, h: null, blend: 70 }, { x: 70, z: 755, rx: 30, rz: 30, h: 3, blend: 35 }, { x: -330, z: -320, rx: 45, rz: 45, h: null, blend: 50 }, { x: 300, z: -300, rx: 70, rz: 70, h: null, blend: 60 }, { x: 560, z: 160, rx: 45, rz: 60, h: null, blend: 50 }];
+  { x: 700, z: -150, rx: 70, rz: 70, h: null, blend: 70 }, { x: 70, z: 755, rx: 30, rz: 30, h: 3, blend: 35 }, { x: -330, z: -320, rx: 45, rz: 45, h: null, blend: 50 }, { x: 300, z: -300, rx: 70, rz: 70, h: null, blend: 60 }, { x: 560, z: 160, rx: 45, rz: 60, h: null, blend: 50 },
+  { x: 700, z: 700, rx: 190, rz: 45, h: null, blend: 60 }, { x: -620, z: 640, rx: 60, rz: 60, h: null, blend: 60 }, { x: -1000, z: -420, rx: 85, rz: 85, h: null, blend: 60 }, { x: 480, z: -1020, rx: 80, rz: 80, h: null, blend: 60 },{ x: 0, z: -1780, rx: 95, rz: 95, h: null, blend: 70 },{ x: 1850, z: 250, rx: 95, rz: 95, h: null, blend: 70 },{ x: 150, z: 1800, rx: 95, rz: 95, h: null, blend: 70 },{ x: -1800, z: -150, rx: 95, rz: 95, h: null, blend: 70 },{ x: 1400, z: 1350, rx: 95, rz: 95, h: null, blend: 70 },{ x: -1500, z: 1400, rx: 95, rz: 95, h: null, blend: 70 },{ x: -1350, z: -1350, rx: 95, rz: 95, h: null, blend: 70 }];
 function biomeW(x, z) {
   const n = (fbm(x * .0011 + 50, z * .0011 + 20, 2) - .5) * 260;
   const cold = smooth(-330, -560, z + n), arid = smooth(300, 480, x + n) * (1 - cold), jung = smooth(-300, -470, x + n) * (1 - cold) * (1 - arid), vol = smooth(330, 140, Math.hypot(x - VX, z - VZ));
@@ -845,7 +846,7 @@ function baseNoFlat(x, z) {
   const vr = Math.hypot(x - VX, z - VZ); h += 235 * Math.exp(-(vr * vr) / (2 * 125 * 125)) - 130 * Math.exp(-(vr * vr) / (2 * 36 * 36));
   h *= flat;
   for (const L of LAKES) { const r = Math.hypot(x - L.x, z - L.z), w = smooth(L.r, L.r * .4, r); h = h * (1 - w) + L.depth * w; }
-  const R = Math.hypot(x, z) + (fbm(x * .004 + 30, z * .004 + 9, 3) - .5) * 250; h = lerp(h, -18, smooth(1330, 1470, R));
+  const R = Math.hypot(x, z) + (fbm(x * .004 + 30, z * .004 + 9, 3) - .5) * 250; h = lerp(h, -18, smooth(2130, 2270, R));
   return h;
 }
 for (const f of FLATS) if (f.h == null) f.h = Math.max(2.5, baseNoFlat(f.x, f.z));
@@ -858,7 +859,7 @@ function baseFull(x, z) {
 }
 /* ---- roads ---- */
 const spiral = (() => { const o = []; for (let k = 0; k <= 64; k++) { const t = k / 64, r = 330 - 250 * t, a = -t * 2.4 * Math.PI * 2; o.push([VX + Math.cos(a) * r, VZ + Math.sin(a) * r]); } return o; })();
-const ROAD_DEFS_RING = [[60, 610], [330, 480], [520, 270], [610, 40], [560, -250], [390, -470], [120, -580], [-160, -600], [-420, -480], [-560, -250], [-610, 10], [-520, 300], [-300, 520], [-120, 610]], SITE_LIST = [[800, 470], [450, 950], [1100, -300], [980, 150], [-950, -100], [-1050, 350], [-800, 880], [-480, 980], [950, 880], [-330, -1000], [200, -1060], [700, -830], [-100, 1240], [-700, -1000], [1200, 520]];
+const ROAD_DEFS_RING = [[60, 610], [330, 480], [520, 270], [610, 40], [560, -250], [390, -470], [120, -580], [-160, -600], [-420, -480], [-560, -250], [-610, 10], [-520, 300], [-300, 520], [-120, 610]], SITE_LIST = [[800, 470], [450, 950], [1100, -300], [980, 150], [-950, -100], [-1050, 350], [-800, 880], [-480, 980], [950, 880], [-330, -1000], [200, -1060], [700, -830], [-100, 1240], [-700, -1000], [1200, 520], [700, 700], [-620, 640], [-1000, -420], [480, -1020], [0, -1780], [1850, 250], [150, 1800], [-1800, -150], [1400, 1350], [-1500, 1400], [-1350, -1350]];
 const ROAD_DEFS = [
   { name: 'Ring Road', closed: true, w: 5.6, pts: [[60, 610], [330, 480], [520, 270], [610, 40], [560, -250], [390, -470], [120, -580], [-160, -600], [-420, -480], [-560, -250], [-610, 10], [-520, 300], [-300, 520], [-120, 610]] },
   { name: 'Gate Road', pts: [[85, -60], [160, -60], [260, -60], [360, -120], [470, -60], [560, -250]] },
@@ -876,8 +877,10 @@ const ROAD_DEFS = [
   const G = [], o = []; for (let k = 0; k < 24; k++) { const a = k * Math.PI / 12, r = 1130 + (hash2(k, 3) - .5) * 90; G.push([Math.cos(a) * r, Math.sin(a) * r]); }
   o.push({ name: 'Grand Loop', closed: true, w: 6, pts: G });
   const ring = ROAD_DEFS_RING, near = (x, z, L) => L.reduce((b, p) => Math.hypot(p[0] - x, p[1] - z) < Math.hypot(b[0] - x, b[1] - z) ? p : b);
+  const O = []; for (let k = 0; k < 36; k++) { const a = k * Math.PI / 18, r = 1850 + (hash2(k, 5) - .5) * 110; O.push([Math.cos(a) * r, Math.sin(a) * r]); } o.push({ name: 'Outer Loop', closed: true, w: 6.4, pts: O });
+  for (let k = 0; k < 36; k += 3) { const q = O[k], a = near(q[0], q[1], G); o.push({ name: 'Link ' + k, pts: [a, [a[0] + (q[0] - a[0]) / 3 + 25, a[1] + (q[1] - a[1]) / 3 - 25], [a[0] + (q[0] - a[0]) * 2 / 3 - 25, a[1] + (q[1] - a[1]) * 2 / 3 + 25], q] }); }
   for (let k = 0; k < 24; k += 3) { const g = G[k], a = near(g[0], g[1], ring); o.push({ name: 'Spur ' + k, pts: [a, [(a[0] * 2 + g[0]) / 3 + 20, (a[1] * 2 + g[1]) / 3 - 20], [(a[0] + g[0] * 2) / 3 - 20, (a[1] + g[1] * 2) / 3 + 20], g] }); }
-  for (const [x, z] of SITE_LIST) { const a = near(x, z, G.concat(ring)); o.push({ name: 'Site road', w: 5.2, pts: [a, [(a[0] + x) / 2 + 15, (a[1] + z) / 2 - 15], [x + (a[0] - x) * 55 / Math.hypot(a[0] - x, a[1] - z), z + (a[1] - z) * 55 / Math.hypot(a[0] - x, a[1] - z)]] }); }
+  for (const [x, z] of SITE_LIST) { const a = near(x, z, G.concat(ring, O)); o.push({ name: 'Site road', w: 5.2, pts: [a, [(a[0] + x) / 2 + 15, (a[1] + z) / 2 - 15], [x + (a[0] - x) * 55 / Math.hypot(a[0] - x, a[1] - z), z + (a[1] - z) * 55 / Math.hypot(a[0] - x, a[1] - z)]] }); }
   return o;
 })());
 const ROADS = [], segGrid = new Map(), SEG = 64;
@@ -950,7 +953,7 @@ function terrainColor(x, z, h, slope, out) {
   if (B.arid > 0) { tmp.setRGB(.85 - n * .1, .72 - n * .1, .46 - n * .1); out.lerp(tmp, B.arid); }
   if (B.canyon > 0) { const band = Math.sin(h * .55 + n * 3) * .5 + .5; tmp.setRGB(.66 - band * .12, .34 - band * .08, .2); out.lerp(tmp, B.canyon * .9); }
   if (B.vol > 0) { tmp.setRGB(.17 + n2 * .1, .15 + n2 * .08, .14); out.lerp(tmp, B.vol * .9); }
-  let sand = 0; for (const L of LAKES) sand = Math.max(sand, smooth(L.r * 1.3, L.r * .95, Math.hypot(x - L.x, z - L.z))); sand *= smooth(4, 1, h); sand = Math.max(sand, smooth(3.5, .5, h) * smooth(1160, 1320, Math.hypot(x, z)));
+  let sand = 0; for (const L of LAKES) sand = Math.max(sand, smooth(L.r * 1.3, L.r * .95, Math.hypot(x - L.x, z - L.z))); sand *= smooth(4, 1, h); sand = Math.max(sand, smooth(3.5, .5, h) * smooth(1960, 2120, Math.hypot(x, z)));
   if (sand > 0) { tmp.setRGB(.78, .71, .5); out.lerp(tmp, sand); }
   if (h < -4) { tmp.setRGB(.32, .3, .26); out.lerp(tmp, smooth(-4, -8, h)); }
   const snow = Math.max(smooth(75, 105, h + n * 16), B.cold * smooth(2, 25, h + n * 10) * .95); if (snow > 0) { tmp.setRGB(.94, .96, 1); out.lerp(tmp, snow * (1 - smooth(.35, .6, slope))); }
@@ -1127,7 +1130,7 @@ let scenMeshes = {};
   let sd = 99; const r = () => (sd = (sd * 16807) % 2147483647) / 2147483647;
   const bushes = [], excl = FLATS.map(f => [f.x, f.z, Math.max(f.rx, f.rz) + 12]);
   const nearLake = (x, z) => { let m = 1e9; for (const L of LAKES) m = Math.min(m, Math.hypot(x - L.x, z - L.z) - L.r); return m; };
-  for (let x = -WS + 24; x < WS - 24; x += 10.5) for (let z = -WS + 24; z < WS - 24; z += 10.5) {
+  for (let x = -WS + 24; x < WS - 24; x += 12) for (let z = -WS + 24; z < WS - 24; z += 12) {
     const px = x + (r() - .5) * 9, pz = z + (r() - .5) * 9, R = Math.hypot(px, pz); if (R > 1370) continue;
     if (px > -105 && px < 100 && pz > -190 && pz < 140) { if (r() < .94) continue; }
     if (excl.some(e => Math.hypot(px - e[0], pz - e[1]) < e[2])) continue;
@@ -1362,11 +1365,118 @@ const CHECKPOINTS = [[0, 5, -6], [-45, 13, -50], [-45, 7, -72], [0, 4, -125], [4
   poi('Oasis', 1180, 100, PI); poi('Sky rings', 300, 700, 0);
   // floating sky ring gauntlet + hot air balloons (fly through them!)
   { const rm = new THREE.MeshBasicMaterial({ color: 0x7affc8, transparent: true, opacity: .8, fog: false }); for (let k = 0; k < 24; k++) { const a = k / 24 * PI * 2 * 1.5, r = 260 + k * 14, x = 300 + Math.cos(a) * r, z = 700 + Math.sin(a) * r * .6, g = new THREE.Mesh(new THREE.TorusGeometry(10 + (k % 3) * 2, .9, 8, 28), rm); g.position.set(x, T(x, z) + 30 + k * 8, z); g.rotation.y = -a + PI / 2; trackGroup.add(g); }
-    for (let k = 0; k < 30; k++) { const x = (hash2(k, 71) - .5) * 2800, z = (hash2(k, 72) - .5) * 2800, y = 120 + hash2(k, 73) * 160, g = new THREE.Group(); g.position.set(x, y, z); const sc = 1 + hash2(k, 74) * .8; const b = new THREE.Mesh(new THREE.SphereGeometry(10 * sc, 14, 10), new THREE.MeshLambertMaterial({ color: new THREE.Color().setHSL(hash2(k, 75), .7, .55) })); g.add(b); const bk = new THREE.Mesh(boxGeo(3 * sc, 2.4 * sc, 3 * sc), mm('#7a5230')); bk.position.y = -13 * sc; g.add(bk); trackGroup.add(g); }
+    for (let k = 0; k < 30; k++) { const x = (hash2(k, 71) - .5) * 4400, z = (hash2(k, 72) - .5) * 4400, y = 120 + hash2(k, 73) * 160, g = new THREE.Group(); g.position.set(x, y, z); const sc = 1 + hash2(k, 74) * .8; const b = new THREE.Mesh(new THREE.SphereGeometry(10 * sc, 14, 10), new THREE.MeshLambertMaterial({ color: new THREE.Color().setHSL(hash2(k, 75), .7, .55) })); g.add(b); const bk = new THREE.Mesh(boxGeo(3 * sc, 2.4 * sc, 3 * sc), mm('#7a5230')); bk.position.y = -13 * sc; g.add(bk); trackGroup.add(g); }
     // giant snowmen, mega mushrooms, rock spires: cheap landmark scenery
     const sn = [[-200, -1150], [450, -1000], [-900, -1100], [900, -1000]]; for (const [x, z] of sn) { const y = T(x, z); for (const [r, h, c] of [[14, 12, '#f4f8ff'], [10, 32, '#f4f8ff'], [7, 46, '#f4f8ff']]) { const m = new THREE.Mesh(new THREE.SphereGeometry(r, 16, 12), mm(c)); m.position.set(x, y + h, z); m.castShadow = true; trackGroup.add(m); addStaticSphere(x, y + h, z, r, null); } const nz = new THREE.Mesh(new THREE.ConeGeometry(1.5, 8, 8).rotateX(PI / 2), mm('#ff7a1a')); nz.position.set(x, y + 46, z + 8); trackGroup.add(nz); addCollider(x, y + 46, z + 8, 1.5, 1.5, 4); }
     for (let k = 0; k < 14; k++) { const x = -1250 + hash2(k, 81) * 700, z = -450 + hash2(k, 82) * 1100, y = T(x, z); if (y < 1 || roadDist(x, z) < 20) continue; const m = new THREE.Mesh(new THREE.SphereGeometry(12, 12, 8, 0, PI * 2, 0, PI / 2), mm(['#c8453b', '#d65fa5', '#6aa8ff'][k % 3])); m.scale.set(1.4, 1, 1.4); m.position.set(x, y + 14, z); trackGroup.add(m); const st = new THREE.Mesh(new THREE.CylinderGeometry(4, 5, 14, 10).translate(0, 7, 0), mm('#f4f0e0')); st.position.set(x, y, z); trackGroup.add(st); addCollider(x, y + 7, z, 4.5, 7, 4.5); addCollider(x, y + 20, z, 16.5, 6, 16.5); }
     for (let k = 0; k < 30; k++) { const x = 600 + hash2(k, 91) * 700, z = -700 + hash2(k, 92) * 500, y = T(x, z); if (roadDist(x, z) < 20 || y < 2) continue; const h = 20 + hash2(k, 93) * 40; solid(x, z, 8 + hash2(k, 94) * 6, h, 8 + hash2(k, 95) * 6, rockMat); } }
+})();
+
+(function buildExpansion() {
+  loadStep('Surveying new territory...', 19);
+  const PI = Math.PI, T = terrainH, mm = matFor, V = THREE.Vector3;
+  const poi = (n, x, z, yaw) => POIS.push({ name: n, x, z, yaw: yaw || 0 });
+  const blk = (x, z, w, d, h, c, yo) => solid(x, z, w, h, d, c ? (typeof c === 'string' ? mm(c) : c) : concreteMat, yo);
+  const stripes = ['#d9a21b', '#c8453b', '#2f6fb5', '#e8e8e8'];
+  // ===== DOWNTOWN LANDMARK TOWER (plaza at the city centre)
+  blk(420, 300, 18, 18, 120, glassMat); blk(420, 300, 10, 10, 22, '#c8c8c8', 120); blk(420, 300, 3, 3, 30, '#c8453b', 142); blk(420, 300, 26, 26, 3, '#2b2f36', 0);
+  // ===== DRAG STRIP (700,700): 380 m strip, tree lights, grandstand, finish arch, launch kicker
+  { const X = 700, Z = 700, y = T(X, Z); poi('Drag strip', X - 160, Z, -PI / 2);
+    const tx = canvasTex(256, 32, (g, w, h) => { g.fillStyle = '#34363b'; g.fillRect(0, 0, w, h); g.fillStyle = '#fff'; g.fillRect(0, 3, w, 2); g.fillRect(0, h - 5, w, 2); g.fillStyle = '#e8e8e8'; for (let x = 6; x < w; x += 40) g.fillRect(x, h / 2 - 1, 22, 2); g.fillStyle = '#fff'; g.fillRect(8, 0, 3, h); g.fillRect(w - 12, 0, 6, h); });
+    const st = new THREE.Mesh(new THREE.PlaneGeometry(380, 22).rotateX(-PI / 2), new THREE.MeshLambertMaterial({ map: tx, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 })); st.position.set(X, y + .12, Z); st.receiveShadow = true; trackGroup.add(st);
+    for (let k = 0; k < 6; k++) blk(X - 150, Z + 24 + k * 0, 3, 3, 8, stripes[k % 4], 0), 0;
+    blk(X - 150, Z - 16, 2, 2, 12, '#404040'); for (let k = 0; k < 5; k++) blk(X - 150, Z - 16, 3, 1.2, 1.2, k < 3 ? '#d9a21b' : '#3f8a3a', 6 + k * 1.3);
+    for (let r = 0; r < 5; r++) blk(X - 20, Z + 36 + r * 3, 110, 3, 2.2, r % 2 ? '#b9bfc8' : '#9aa3ad', r * 2.2);
+    for (const sd of [-1, 1]) blk(X + 140, Z + sd * 16, 2.5, 2.5, 14, '#c8453b'); blk(X + 140, Z, 3, 40, 3, '#c8453b', 14);
+    for (let k = 0; k < 14; k++) blk(X - 170 + k * 26, Z - 14, .8, .8, 1.4, k % 2 ? '#fff' : '#ff7a1a');
+    rampUp(X + 180, Z - 12, 14, 34, 16, 1, y); }
+  // ===== OBSERVATORY (-620,640): domed telescope, dish array, access road
+  { const X = -620, Z = 640, y = T(X, Z); poi('Observatory', X + 55, Z, -PI / 2);
+    blk(X, Z, 34, 34, 4, '#8d939c'); blk(X, Z, 22, 22, 16, '#e8e8e8', 4);
+    const dm = new THREE.Mesh(new THREE.SphereGeometry(13, 24, 14, 0, PI * 2, 0, PI / 2), mm('#f2f2f2')); dm.position.set(X, y + 20, Z); dm.castShadow = true; trackGroup.add(dm); addStaticSphere(X, y + 20, Z, 12, dm);
+    const slit = new THREE.Mesh(boxGeo(3, 14, .6), mm('#1b2a44')); slit.position.set(X, y + 27, Z - 8.4); slit.rotation.x = .55; trackGroup.add(slit);
+    for (let k = 0; k < 5; k++) { const a = k / 5 * PI * 2 + .3, dx = X + Math.cos(a) * 46, dz = Z + Math.sin(a) * 46, dy = T(dx, dz); blk(dx, dz, 2, 2, 8, '#c8c8c8');
+      const d = new THREE.Mesh(new THREE.SphereGeometry(7, 14, 8, 0, PI * 2, 0, PI / 2).rotateX(PI * .78), mm('#e8e8e8')); d.position.set(dx, dy + 11, dz); d.rotation.y = -a; d.castShadow = true; trackGroup.add(d); }
+    rampUp(X - 6, Z - 62, 10, 22, 12, 1, y); }
+  // ===== QUARRY (-1000,-420): terraced pit walls, haul ramps, gravel piles, crane
+  { const X = -1000, Z = -420, y = T(X, Z); poi('Quarry', X + 80, Z, -PI / 2);
+    for (let k = 0; k < 5; k++) { blk(X - 30, Z - 40, 70 - k * 12, 26 - k * 4, 5, k % 2 ? '#a39a8a' : '#8d8478', k * 5); blk(X + 40, Z + 30, 44 - k * 7, 30 - k * 5, 4, '#a8663a', k * 4); }
+    rampUp(X - 30, Z - 4, 14, 44, 14, 1, y); rampUp(X + 40, Z + 50, 12, 40, 15, -1, y);
+    for (let k = 0; k < 9; k++) { const gx = X - 60 + (k % 3) * 26, gz = Z + 38 + Math.floor(k / 3) * 14, r = 4 + hash2(k, 7) * 4, m = new THREE.Mesh(new THREE.IcosahedronGeometry(r, 1), rockMat); m.position.set(gx, T(gx, gz) + r * .4, gz); m.castShadow = true; trackGroup.add(m); addStaticSphere(gx, m.position.y, gz, r * .9, m); }
+    blk(X + 62, Z - 52, 3, 3, 30, '#d9a21b'); blk(X + 62, Z - 52, 28, 3, 3, '#d9a21b', 30); blk(X + 76, Z - 52, 6, 5, 4, '#2b2f36', 4);
+    for (let k = 0; k < 4; k++) blk(X - 70 + k * 12, Z - 70, 8, 5, 3.4, ['#d9a21b', '#c8453b'][k % 2], 0); }
+  // ===== LAUNCH COMPLEX (480,-1020): kicker ladder, rocket gantry
+  { const X = 480, Z = -1020, y = T(X, Z); poi('Launch complex', X, Z + 70, PI);
+    for (let k = 0; k < 4; k++) { rampUp(X - 45 + k * 30, Z + 55, 12, 20 + k * 6, 14 + k * 5, -1, y); blk(X - 45 + k * 30, Z + 55 - (20 + k * 6) * 1.1 - 16, 14, 12, .6, stripes[k]); }
+    const rk = new THREE.Mesh(new THREE.CylinderGeometry(3.4, 3.8, 46, 14).translate(0, 23, 0), mm('#f4f4f4')); rk.position.set(X, y + 6, Z); rk.castShadow = true; trackGroup.add(rk);
+    const nc = new THREE.Mesh(new THREE.ConeGeometry(3.4, 12, 14).translate(0, 6, 0), mm('#c8453b')); nc.position.set(X, y + 52, Z); trackGroup.add(nc);
+    blk(X, Z, 8, 8, 6, '#404040'); addStaticBox(X, y + 29, Z, 3.4, 23, 3.4, null, mm('#f4f4f4')).material = mGround;
+    for (let k = 0; k < 8; k++) blk(X + 20, Z - 4, 2, 2, 8 + k * 6, '#d9a21b').catch; blk(X + 20, Z - 4, 2, 2, 60, '#d9a21b');
+    for (let k = 0; k < 6; k++) blk(X + 20 - k * 3.2, Z - 4, 6, 1.2, .8, '#d9a21b', 10 + k * 8);
+    blk(X - 40, Z - 40, 26, 16, 10, '#8d939c'); }
+  // ===== STREET LAMPS along the main loops (visual only, warm heads glow after dark)
+  { const pts = []; for (const R of ROADS) { const n = R.def.name; if (n !== 'Ring Road' && n !== 'Grand Loop' && n !== 'Gate Road' && n !== 'South Road' && n !== 'North Road') continue;
+      for (let i = 4; i < R.m - 4; i += 9) { if (R.kind[i] === 2) continue; const a = R.P[i - 1], b = R.P[i + 1], tx = b.x - a.x, tz = b.z - a.z, l = Math.hypot(tx, tz) || 1, sd = (i / 9 | 0) % 2 ? 1 : -1, ox = -tz / l * (R.half + 1.6) * sd, oz = tx / l * (R.half + 1.6) * sd; pts.push([R.P[i].x + ox, R.y[i], R.P[i].z + oz]); } }
+    const pole = new THREE.InstancedMesh(new THREE.CylinderGeometry(.14, .2, 7.5, 6).translate(0, 3.75, 0), mm('#4a4f58'), pts.length), head = new THREE.InstancedMesh(new THREE.BoxGeometry(1.3, .3, .7).translate(0, 7.6, 0), new THREE.MeshBasicMaterial({ color: 0xffe6a0, fog: false }), pts.length), M = new THREE.Matrix4();
+    pts.forEach((q, i) => { M.makeTranslation(q[0], q[1], q[2]); pole.setMatrixAt(i, M); head.setMatrixAt(i, M); }); pole.frustumCulled = head.frustumCulled = false; scenery.add(pole); scenery.add(head); }
+  // ===== bridge guard rails (visual) on every bridge segment
+  { const rl = mm('#c8c8c8'); for (const R of ROADS) for (let i = 1; i < R.m - 1; i += 3) { if (R.kind[i] !== 1) continue; const a = R.P[i - 1], b = R.P[i + 1], tx = b.x - a.x, tz = b.z - a.z, l = Math.hypot(tx, tz) || 1;
+      for (const sd of [-1, 1]) { const m = new THREE.Mesh(boxGeo(.2, 1, 15 / 1.0 * .4), rl); m.position.set(R.P[i].x - tz / l * (R.half + .2) * sd, R.y[i] + .6, R.P[i].z + tx / l * (R.half + .2) * sd); m.rotation.y = Math.atan2(tx, tz); m.castShadow = true; scenery.add(m); } } }
+})();
+
+(function buildFarLands() {
+  loadStep('Settling the far lands...', 20);
+  camera.far = Math.max(camera.far, 6000); camera.updateProjectionMatrix();
+  const PI = Math.PI, T = terrainH, mm = matFor, poi = (n, x, z, yaw) => POIS.push({ name: n, x, z, yaw: yaw || 0 });
+  const blk = (x, z, w, d, h, c, yo) => solid(x, z, w, h, d, typeof c === 'string' ? mm(c) : (c || concreteMat), yo);
+  const ice = new THREE.MeshLambertMaterial({ color: 0xcfe9ff, transparent: true, opacity: .88 });
+  const ring = (X, Z, n, R, fn) => { for (let k = 0; k < n; k++) { const a = k / n * PI * 2; fn(X + Math.cos(a) * R, Z + Math.sin(a) * R, k, a); } };
+  // ===== GLACIER STATION (0,-1780)
+  { const X = 0, Z = -1780; poi('Glacier station', X, Z + 100, PI);
+    for (let k = 0; k < 5; k++) { blk(X - 60 + k * 30, Z, 22, 14, 8 + k % 2 * 4, ['#d9e4f0', '#c8453b', '#9fb3c8'][k % 3]); blk(X - 60 + k * 30, Z, 24, 16, 1, '#f4f8ff', 8 + k % 2 * 4); }
+    ring(X, Z, 10, 58, (x, z, k) => blk(x, z, 7, 7, 22 + hash2(k, 8) * 24, ice)); blk(X, Z - 40, 3, 3, 55, '#c8453b'); blk(X, Z - 40, 14, 1, 1, '#e8e8e8', 50);
+    rampUp(X - 20, Z + 30, 14, 40, 20, -1); rampUp(X + 20, Z + 100, 14, 36, 24, 1); }
+  // ===== BADLANDS ARENA (1850,250)
+  { const X = 1850, Z = 250; poi('Badlands arena', X - 100, Z, -PI / 2);
+    ring(X, Z, 28, 70, (x, z, k) => { if (k % 7 !== 0) blk(x, z, 9, 9, 12 + hash2(k, 2) * 6, '#a8663a'); });
+    for (let k = 0; k < 3; k++) { rampUp(X - 30 + k * 30, Z - 25, 12, 16 + k * 6, 14 + k * 4, 1); rampUp(X - 30 + k * 30, Z + 25, 12, 16 + k * 6, 14 + k * 4, -1); }
+    for (let r = 0; r < 6; r++) blk(X, Z + 90 + r * 3, 100, 3, 2.2, r % 2 ? '#b9bfc8' : '#d9b48a', r * 2.2); }
+  // ===== HARBOR TOWN (150,1800)
+  { const X = 150, Z = 1800; poi('Harbor town', X, Z - 100, PI);
+    for (let ix = -3; ix <= 3; ix++) for (let iz = -2; iz <= 2; iz++) { if (!ix && !iz) continue; const bx = X + ix * 44, bz = Z + iz * 44; if (roadDist(bx, bz) < 20) continue; building(bx, bz, 20 + hash2(ix, iz) * 8, 14 + hash2(iz, ix + 5) * 26, 20 + hash2(iz + 3, ix) * 8); }
+    blk(X, Z, 8, 8, 40, '#f2f2f2'); blk(X, Z, 10, 10, 6, '#c8453b', 40); for (let k = 0; k < 20; k++) addStaticBox(X + 160, 2.2, Z - 40 + k * 5, 3, .4, 2.6, null, mm('#7a5230')); }
+  // ===== JUNGLE RUINS (-1800,-150): three stepped temples + pillar avenue
+  { const X = -1800, Z = -150; poi('Jungle ruins', X + 90, Z, -PI / 2);
+    for (const [dx, dz, sz] of [[0, 0, 30], [-70, -60, 20], [-70, 60, 22]]) for (let k = 0; k < 6; k++) { const h = sz - k * sz / 6.5; blk(X + dx, Z + dz, h * 2, h * 2, 4.5, rockMat, k * 4.5); }
+    for (let k = 0; k < 10; k++) { blk(X + 40 + k * 10, Z - 12, 3, 3, 14 - (k % 3) * 4, rockMat); blk(X + 40 + k * 10, Z + 12, 3, 3, 14 - (k % 3) * 4, rockMat); } rampUp(X, Z + 32, 12, 40, 14, -1); }
+  // ===== MEGA RAMP (1400,1350)
+  { const X = 1400, Z = 1350; poi('Mega ramp', X, Z - 60, PI); rampUp(X, Z, 30, 120, 28, 1); rampUp(X, Z + 250, 30, 110, 20, -1); for (let k = 0; k < 10; k++) blk(X - 22 + k * 5, Z - 30, 2, 2, 5, k % 2 ? '#fff' : '#ff7a1a'); }
+  // ===== RADIO ARRAY (-1500,1400)
+  { const X = -1500, Z = 1400; poi('Radio array', X + 90, Z, -PI / 2); ring(X, Z, 12, 70, (x, z, k) => { blk(x, z, 2.4, 2.4, 40 + (k % 3) * 14, '#c8c8c8'); blk(x, z, 8, 1, 1, '#c8453b', 38 + (k % 3) * 14); }); blk(X, Z, 26, 26, 12, '#8d939c'); blk(X, Z, 8, 8, 70, '#e8e8e8', 12); }
+  // ===== FROZEN FORTRESS (-1350,-1350)
+  { const X = -1350, Z = -1350; poi('Frozen fortress', X, Z + 110, PI);
+    for (const s of [-1, 1]) { blk(X + s * 55, Z, 4, 114, 18, ice); blk(X, Z + s * 55, 114, 4, 18, ice); }
+    for (const [dx, dz] of [[-55, -55], [55, -55], [-55, 55], [55, 55]]) { blk(X + dx, Z + dz, 14, 14, 34, ice); blk(X + dx, Z + dz, 8, 8, 10, '#c8453b', 34); } blk(X, Z, 22, 22, 46, ice); rampUp(X, Z + 75, 16, 36, 12, -1); }
+  // ===== OUTPOSTS: procedurally scattered across the whole map
+  const hold = FLATS.map(f => [f.x, f.z, Math.max(f.rx, f.rz) + 60]); let placed = 0;
+  for (let k = 0; k < 520 && placed < 190; k++) {
+    const a = hash2(k, 301) * PI * 2, r = Math.sqrt(hash2(k, 302)) * 2000, x = Math.cos(a) * r, z = Math.sin(a) * r, h = T(x, z);
+    if (h < 2.5 || h > 70 || roadDist(x, z) < 34 || hold.some(f => Math.hypot(x - f[0], z - f[1]) < f[2])) continue;
+    if (Math.max(Math.abs(T(x + 8, z) - h), Math.abs(T(x, z + 8) - h)) / 8 > .1) continue;
+    hold.push([x, z, 60]); placed++; const t = k % 9, rk = hash2(k, 303);
+    if (t === 0) { blk(x, z, 3, 3, 20, '#5a3b22'); blk(x, z, 11, 11, 1, '#7a5230', 20); blk(x, z, 6, 6, 4, '#d9b48a', 21); blk(x, z, 9, 9, .8, '#c8453b', 25); }
+    else if (t === 1) for (let j = 0; j < 3; j++) { const cx = x + (j - 1) * 14, cz = z + (j % 2) * 9; blk(cx, cz, 9, 7, 4.5, '#a8744a'); blk(cx, cz, 11, 9, .8, '#c8453b', 4.5); }
+    else if (t === 2) { ring(x, z, 8, 15, (px, pz, j) => blk(px, pz, 2.4, 2.4, 6 + hash2(j, k) * 9, rockMat)); blk(x, z, 5, 5, 2, rockMat); }
+    else if (t === 3) { rampUp(x, z, 10, 22, 16, 1); rampUp(x, z + 62, 10, 22, 16, -1); }
+    else if (t === 4) { blk(x, z, 2, 2, 55, '#c8c8c8'); blk(x, z, 7, 1, 1, '#c8453b', 50); blk(x + 6, z, 6, 5, 3.5, '#8d939c'); }
+    else if (t === 5) for (let j = 0; j < 3; j++) blk(x + (j - 1) * 8, z + (j % 2) * 4, 5, 3, 16 + rk * 18 + j * 4, rockMat);
+    else if (t === 6) for (let i = 0; i < 3; i++) for (let j = 0; j < 2; j++) for (let l = 0; l < 1 + (i + j) % 2; l++) blk(x + i * 13, z + j * 4, 12, 2.6, 2.6, ['#c8453b', '#2f6fb5', '#d9a21b', '#3f8a3a'][(i + j + l) % 4], l * 2.6);
+    else if (t === 7) for (let j = 0; j < 3; j++) { blk(x + j * 9, z, 6, 6, 18); blk(x + j * 9, z, 6.6, 6.6, 1.5, '#8d939c', 18); }
+    else { for (const sd of [-1, 1]) blk(x + sd * 11, z, 7, 7, 20 + rk * 8, rockMat); blk(x, z, 30, 8, 6, rockMat, 20 + rk * 8); }
+  }
+  // ===== BOULDER FIELDS
+  for (let k = 0, n = 0; k < 900 && n < 260; k++) { const a = hash2(k, 401) * PI * 2, r = Math.sqrt(hash2(k, 402)) * 2050, x = Math.cos(a) * r, z = Math.sin(a) * r, h = T(x, z); if (h < 1.5 || roadDist(x, z) < 20) continue; n++;
+    const rr = 2.5 + hash2(k, 403) * 6, m = new THREE.Mesh(new THREE.IcosahedronGeometry(rr, 1), rockMat); m.position.set(x, h + rr * .4, z); m.rotation.set(k, k * 2, 0); m.castShadow = true; trackGroup.add(m); addStaticSphere(x, h + rr * .4, z, rr * .9, m); }
 })();
 
 function resetProps() { for (const c of crates) { c.b.position.set(...c.p0); c.b.quaternion.set(0, 0, 0, 1); c.b.velocity.setZero(); c.b.angularVelocity.setZero(); } }
@@ -1374,9 +1484,9 @@ function syncProps() { for (const c of crates) { c.m.position.copy(c.b.position)
 function updateMovers(t) { for (const m of movers) { if (m.kind === 'spin') { m.b.angularVelocity.set(0, 1.3, 0); m.b.quaternion.setFromEuler(0, t * 1.3, 0); } else { const x = m.x0 + Math.sin(t * .7) * m.amp; m.b.velocity.set(Math.cos(t * .7) * .7 * m.amp, 0, 0); m.b.position.x = x; } } }
 resetProps(); syncProps(); streamStatics(0, 0, true);
 const cloudTex = canvasTex(128, 128, (g) => { const gr = g.createRadialGradient(64, 64, 4, 64, 64, 62); gr.addColorStop(0, 'rgba(255,255,255,.95)'); gr.addColorStop(.5, 'rgba(255,255,255,.5)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = gr; g.fillRect(0, 0, 128, 128); });
-const clouds = []; for (let i = 0; i < 80; i++) { const m = new THREE.SpriteMaterial({ map: cloudTex, transparent: true, opacity: .8, depthWrite: false, fog: false, color: 0xffffff }); const s = new THREE.Sprite(m); s.position.set((hash2(i, 1) - .5) * 4400, 260 + hash2(i, 2) * 160, (hash2(i, 3) - .5) * 4400); s.scale.set(190 + hash2(i, 4) * 260, 70 + hash2(i, 5) * 50, 1); scene.add(s); clouds.push(s); }
+const clouds = []; for (let i = 0; i < 80; i++) { const m = new THREE.SpriteMaterial({ map: cloudTex, transparent: true, opacity: .8, depthWrite: false, fog: false, color: 0xffffff }); const s = new THREE.Sprite(m); s.position.set((hash2(i, 1) - .5) * 6400, 260 + hash2(i, 2) * 160, (hash2(i, 3) - .5) * 6400); s.scale.set(190 + hash2(i, 4) * 260, 70 + hash2(i, 5) * 50, 1); scene.add(s); clouds.push(s); }
 function teleportTo(p) { let bx = p.x, bz = p.z, bd = 45; for (const R of ROADS) for (let i = 0; i < R.m; i += 2) { const d = Math.hypot(R.P[i].x - p.x, R.P[i].z - p.z); if (d < bd) { bd = d; bx = R.P[i].x; bz = R.P[i].z; } } spawnPoint.set(bx, 0, bz); spawnYaw = p.yaw || 0; if (S.mode === 'drive') respawnVehicle(); else toDrive(); say('Teleported to ' + p.name); }
-function biomeName(x, z) { const B = biomeW(x, z), R = Math.hypot(x, z); if (R > 1390) return 'Open sea'; if (B.vol > .5) return 'Volcano'; if (Math.hypot(x - 420, z - 300) < 190) return 'Downtown'; if (B.canyon > .5) return 'Canyon'; if (B.arid > .55) return 'Desert'; if (B.cold > .5) return 'Snowfields'; if (B.jung > .5) return 'Jungle'; if (x > -100 && x < 95 && z > -185 && z < 135) return 'Proving ground'; if (terrainH(x, z) > 90) return 'Mountains'; return 'Meadows'; }
+function biomeName(x, z) { const B = biomeW(x, z), R = Math.hypot(x, z); if (R > 2190) return 'Open sea'; if (B.vol > .5) return 'Volcano'; if (Math.hypot(x - 420, z - 300) < 190) return 'Downtown'; if (B.canyon > .5) return 'Canyon'; if (B.arid > .55) return 'Desert'; if (B.cold > .5) return 'Snowfields'; if (B.jung > .5) return 'Jungle'; if (x > -100 && x < 95 && z > -185 && z < 135) return 'Proving ground'; if (terrainH(x, z) > 90) return 'Mountains'; return 'Meadows'; }
 function hazards(dt) {
   if (!veh || veh.wrecked || !lavaPos) return; const p = veh.body.position;
   if (Math.hypot(p.x - lavaPos.x, p.z - lavaPos.z) < 26 && p.y < lavaPos.y + 4 && settings.damage) { const live = veh.info.filter(i => !i.dead); if (live.length) { const i = live[(Math.random() * live.length) | 0]; i.hp -= 90 * dt; updateTint(i); if (i.hp <= 0) { breakBlock(i); cascadeBreaks(); } } }
