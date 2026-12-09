@@ -626,8 +626,8 @@ function removeBlock(id) {
 function clearBlocks() { for (const id of [...S.blocks.keys()]) removeBlock(id); S.nextId = 1; closeConfig(); }
 function paintMesh(mesh, hex) { mesh.traverse(m => { if (m.isMesh && m.userData.tk) m.material = matK(m.userData.tk, hex); }); }
 function recolor(b, hex) { b.color = hex; paintMesh(b.mesh, hex); }
-const serialize = () => [...S.blocks.values()].map(b => ({ t: b.type, a: b.a, r: b.rot, c: b.color, p: b.props }));
-const serializeAll = () => ({ v: 2, b: serialize(), c: S.controls, n: S.name });   // blocks + per-vehicle key bindings and touch layout
+const serialize = () => [...S.blocks.values()].map(b => ({ i: b.id, t: b.type, a: b.a, r: b.rot, c: b.color, p: b.props }));
+const serializeAll = () => ({ v: 3, b: serialize(), c: S.controls, n: S.name, x: S.nextId });   // blocks + per-vehicle key bindings and touch layout
 function importAll(d) { const arr = Array.isArray(d) ? d : d && d.b; const n = importData(arr); S.controls = Array.isArray(d) ? { keys: {}, lay: {} } : cleanControls(d.c); if (!Array.isArray(d) && typeof d.n === 'string' && d.n.trim()) S.name = d.n.trim().slice(0, 40); return n; }
 function cleanProps(type, p) {
   const out = {}, schema = schemaOf(BD[type]);
@@ -637,27 +637,23 @@ function cleanProps(type, p) {
     else if (s.type === 'check') out[s.k] = typeof v === 'boolean' ? v : s.def;
     else out[s.k] = s.opts.some(o => o[0] === v) ? v : s.def;
   }
+  if (p && typeof p === 'object') { let k = 0; for (const key of Object.keys(p)) { if (key in out || ++k > 24) continue; const v = p[key]; if (typeof v === 'boolean' || (typeof v === 'number' && isFinite(v)) || (typeof v === 'string' && v.length <= 40)) out[key] = v; } }   // nothing the build carried is thrown away
   return out;
 }
-function importData(arr) { // validate the incoming build before replacing the current one
+const importStats = { total: 0, placed: 0, dropped: 0 };
+function importData(arr) { // validates everything; returns number of blocks loaded (importStats says how many were skipped)
   if (!Array.isArray(arr)) throw new Error('not a vehicle');
-  const accepted = [], occupied = new Set(); let seat = false;
+  clearBlocks(); let n = 0, seat = false; importStats.total = arr.length; importStats.dropped = 0;
   for (const o of arr) {
-    if (!o || !BD[o.t] || !Array.isArray(o.a) || o.a.length !== 3 || !o.a.every(Number.isInteger) || !validRot(o.r)) continue;
-    if (o.t === 'seat' && seat) continue;
-    if (accepted.length >= MAX_BLOCKS) break;
-    const fp = footprint(o.t, o.a, o.r);
-    if (fp.some(c => !inBounds(c[0], c[1], c[2]) || occupied.has(ck(c[0], c[1], c[2])))) continue;
+    if (!o || !BD[o.t] || !Array.isArray(o.a) || o.a.length !== 3 || !o.a.every(Number.isFinite) || !validRot(o.r)) { importStats.dropped++; continue; }
+    if (o.t === 'seat') { if (seat) { importStats.dropped++; continue; } }
+    if (S.blocks.size >= MAX_BLOCKS) { importStats.dropped += 1; continue; }
+    const fp = footprint(o.t, o.a, o.r); if (!cellsFree(fp)) { importStats.dropped++; continue; }
     const color = /^#[0-9a-f]{6}$/i.test(o.c) ? o.c : BD[o.t].color;
-    accepted.push({ o, color, props: o.p ? cleanProps(o.t, o.p) : null, fp });
-    for (const c of fp) occupied.add(ck(c[0], c[1], c[2]));
-    if (o.t === 'seat') seat = true;
+    const id = Number.isInteger(o.i) && o.i > 0 && !S.blocks.has(o.i) ? o.i : undefined;
+    addBlock(o.t, o.a, o.r, color, o.p ? cleanProps(o.t, o.p) : null, id); n++; if (o.t === 'seat') seat = true;
   }
-  // A malformed non-empty import must never erase the vehicle currently being edited.
-  if (arr.length && !accepted.length) throw new Error('vehicle contains no valid blocks');
-  clearBlocks();
-  for (const item of accepted) addBlock(item.o.t, item.o.a, item.o.r, item.color, item.props);
-  return accepted.length;
+  importStats.placed = n; return n;
 }
 /* ---- undo / redo / autosave ---- */
 let autoTimer = 0;
@@ -1849,7 +1845,7 @@ function startDrive(keepProps) {
   body.quaternion.setFromAxisAngle(new CANNON.Vec3(0, 1, 0), heading + spawnYaw);
   streamStatics(spawnPoint.x, spawnPoint.z, true); world.addBody(body);
 
-  const V = { body, M, com, F, U, Rt, seat, seatInfo, list, loose, info, byId, cellMap, wheels: [], thrusters: [], wings: [], aeroWind: new V3(), joints, hovers: [], gyros: [], chutes: [], cannons: [], lamps: [], balloons: [], floats: [], rv: null, heading, steer: 0, contact: 0, invuln: 1.4, pv: new V3(), surfF: [], wrecked: false, wreckT: 0, fuelT: new Map(), lastShot: new Map() };
+  const V = { body, M, com, F, U, Rt, seat, seatInfo, list, loose, info, byId, cellMap, wheels: [], thrusters: [], wings: [], joints, hovers: [], gyros: [], chutes: [], cannons: [], lamps: [], balloons: [], floats: [], rv: null, heading, steer: 0, contact: 0, invuln: 1.4, pv: new V3(), surfF: [], wrecked: false, wreckT: 0, fuelT: new Map(), lastShot: new Map() };
   for (const i of info) i.V = V; V.hpMax = info.reduce((s, i) => s + i.maxHp, 0);
   // ---- wheels (suspension only from an adjacent Strut)
   const wInfos = info.filter(i => i.d.kind === 'wheel'), nW = Math.max(1, wInfos.length);
@@ -1896,15 +1892,7 @@ function startDrive(keepProps) {
   for (const i of info) {
     const d = i.d;
     if (d.kind === 'thruster' || d.kind === 'prop') V.thrusters.push({ i, dir: vV(d.thrustDir).applyQuaternion(i.Q), prop: d.kind === 'prop', mult: d.mult || (d.kind === 'prop' ? .8 : 1), spin: 0, th: 0, p: i.b.props, rocket: !!d.rocket, fuel: i.b.props.fuel || 0 });
-    else if (d.kind === 'wing') {
-      // `area` is a tuned per-cell reference value. Scale it down toward the
-      // actual footprint so multi-cell wings do not create excessive lift/drag.
-      const nIdx = d.nrm === 'x' ? 0 : 1;
-      const spanAxis = nIdx === 0 ? 1 : 0;
-      const span = Math.max(.5, (d.dims && d.dims[spanAxis]) || 1);
-      const area = Math.max(.1, (d.area || 1) * (d.cells ? d.cells.length : 1) * .65);
-      V.wings.push({ i, area, span, aspect: clamp(span * span / area, .5, 14), nIdx, p: i.b.props, side: i.rel.dot(Rt), aeroRotVel: new V3(), aeroRotReady: false, aeroForce: new V3(), aeroForceReady: false, lastAero: null });
-    }
+    else if (d.kind === 'wing') V.wings.push(Object.assign(aeroSetup(d), { i, p: i.b.props, side: i.rel.dot(Rt), dbg: null }));
     else if (d.kind === 'hover') V.hovers.push({ i, p: i.b.props, ray: new CANNON.RaycastResult() });
     else if (d.kind === 'gyro') V.gyros.push({ i, p: i.b.props, spin: 0 });
     else if (d.kind === 'chute') V.chutes.push({ i, p: i.b.props, open: 0 });
@@ -1995,6 +1983,68 @@ function syncSprung(V) {
 const tmpV = new V3(), tmpV2 = new V3(), tmpQ = new Q4(), tmpQ2 = new Q4(), cv = new CANNON.Vec3(), cv2 = new CANNON.Vec3();
 const THRUST = 62;
 function bodyQ(b) { return tmpQ.set(b.quaternion.x, b.quaternion.y, b.quaternion.z, b.quaternion.w); }
+/* ==========================================================================
+   WING AERODYNAMICS (see trailsmith_aero_implementation_guide.txt)
+   Wing-local axes: Z = chord (leading edge toward -Z, the vehicle's forward), X or Y = span, Y or X = normal.
+   Wing area meaning: `area` in a part definition is the legacy effective area PER CELL; aeroSetup turns it into an explicit TOTAL
+   (areaTotal / areaPerCell on a part override it). Aspect ratio comes from the geometric planform (span x chord), not the effective area.
+   ========================================================================== */
+const AERO = {
+  rho: 1, wind: new V3(0, 0, 0), a0: 2 * Math.PI, areaScale: 1,
+  tau: .5, maxDefl: .4, maxDeflAbs: .6, ctlDrag: .35,      // control: effective alpha shift = tau * deflection (rad); extra drag = ctlDrag * deflection^2
+  camberInc: .107,                                         // camber 100% -> this many radians of zero-lift incidence
+  clFlat: 1.2, cdFlat: 1.2,                                // post-stall flat-plate lift / drag peaks
+  revLift: .55, revDrag: 1.5,                              // reversed (trailing-edge-first) flight: lift scale, extra CD0
+  minAirspeed: .3, fullAirspeed: 3, guard: 60, debug: false
+};
+const aeroSmooth = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
+function aeroSetup(d) {
+  const vert = d.nrm === 'x', cells = d.cells ? d.cells.length : 1, dm = d.dims || [1, .1, 1];
+  const area = d.areaTotal != null ? d.areaTotal : (d.areaPerCell != null ? d.areaPerCell : d.area) * cells;
+  const span = vert ? dm[1] : dm[0], chord = dm[2], planform = d.planform || span * chord;
+  const ar = clamp(d.ar || span * span / planform, .3, 14), e = d.oswald || .8;
+  const a = AERO.a0 * ar / (2 + Math.sqrt(4 + ar * ar));                  // finite-wing lift slope (Helmbold)
+  const clMax = d.clmax || 1.3, stall = clamp(clMax / a + .03, .22, .5);
+  return { area, nIdx: vert ? 0 : 1, ar, e, a, clMax, cd0: d.cd0 != null ? d.cd0 : .02, stallPos: d.stallPos || stall, stallNeg: d.stallNeg || stall * .85, ac: new V3(...(d.acOffset || [0, 0, 0])) };
+}
+function aeroSolve(w, vl, ctl) {
+  const vn = w.nIdx === 1 ? vl.y : vl.x, fwd = -vl.z;                     // forward (leading-edge-first) speed is along -Z; no abs(): reversed flight stays distinct
+  const alpha = Math.atan2(-vn, fwd), aa = Math.abs(alpha);
+  const fw = 1 - aeroSmooth(1.2, 1.9, aa);                                // 1 in normal flight, 0 when flying trailing-edge-first
+  const alphaN = aa > Math.PI / 2 ? Math.sign(alpha) * Math.PI - alpha : alpha;   // mirrored plate angle so the normal force always opposes normal motion
+  const defl = clamp(ctl * AERO.maxDefl, -AERO.maxDeflAbs, AERO.maxDeflAbs);
+  const alpha0 = (w.p.camber / 100) * AERO.camberInc;
+  const ae = clamp(alphaN + fw * (alpha0 + AERO.tau * defl), -1.5, 1.5);
+  const s = ae >= 0 ? w.stallPos : w.stallNeg, t = aeroSmooth(s - .08, s + .08, Math.abs(ae));
+  const pre = clamp(w.a * ae, -w.clMax, w.clMax), post = AERO.clFlat * Math.sin(2 * ae);
+  const cl = (pre + (post - pre) * t) * (fw + (1 - fw) * AERO.revLift);
+  const cdi = pre * pre / (Math.PI * w.e * w.ar), cdp = AERO.cdFlat * Math.sin(ae) * Math.sin(ae);
+  const cd = w.cd0 * (1 + (1 - fw) * AERO.revDrag) + cdi + (cdp - cdi) * t + AERO.ctlDrag * defl * defl * fw;
+  return { cl: isFinite(cl) ? cl : 0, cd: isFinite(cd) ? cd : 0, alpha };
+}
+const aeroDbg = { on: false, el: null, arrows: [] };
+function aeroDebugHide() { aeroDbg.on = false; if (aeroDbg.el) aeroDbg.el.style.display = 'none'; for (const a of aeroDbg.arrows) a.visible = false; }
+function aeroDebugDraw(V) {
+  aeroDbg.on = true;
+  if (!aeroDbg.el) { const e = document.createElement('pre'); e.style.cssText = 'position:fixed;left:8px;bottom:8px;margin:0;padding:6px 8px;background:#000a;color:#9f9;font:11px/1.3 monospace;z-index:99;pointer-events:none;max-width:60vw;overflow:hidden'; document.body.appendChild(e); aeroDbg.el = e; }
+  aeroDbg.el.style.display = 'block';
+  let txt = 'AERO  (F8 toggles)  wings:' + V.wings.length + '\n', n = 0, tl = new V3(), td = new V3(), hasT = typeof THREE !== 'undefined' && typeof scene !== 'undefined';
+  for (const w of V.wings) {
+    const d = w.dbg; if (!d || w.i.dead) continue;
+    if (n < 8) txt += (w.i.d.name || 'wing').slice(0, 12).padEnd(12) + ' V' + d.V.toFixed(1).padStart(5) + ' a' + (d.alpha * 57.3).toFixed(0).padStart(4) + '° CL' + d.cl.toFixed(2).padStart(5) + ' CD' + d.cd.toFixed(2) + ' L' + d.L.toFixed(0).padStart(4) + ' D' + d.D.toFixed(0).padStart(4) + '\n';
+    if (hasT) for (let k = 0; k < 2; k++) {
+      const idx = n * 2 + k; let a = aeroDbg.arrows[idx];
+      if (!a) { a = new THREE.ArrowHelper(new THREE.Vector3(0, 1, 0), new THREE.Vector3(), 1, k ? 0xff4040 : 0x40a0ff); scene.add(a); aeroDbg.arrows[idx] = a; }
+      const v = k ? d.drag : d.lift, len = v.length() / Math.max(1, V.M * G) * 4; a.visible = len > .01;
+      if (a.visible) { a.position.copy(d.pos); a.setDirection(v.clone().normalize()); a.setLength(Math.min(len, 8), .25, .15); }
+    }
+    n++;
+  }
+  if (hasT) for (let k = n * 2; k < aeroDbg.arrows.length; k++) aeroDbg.arrows[k].visible = false;
+  aeroDbg.el.textContent = txt;
+}
+addEventListener('keydown', e => { if (e.key === 'F8') { e.preventDefault(); AERO.debug = !AERO.debug; if (!AERO.debug) aeroDebugHide(); } });
+
 function applyVehicle(dt) {
   const V = veh, body = V.body; if (V.wrecked) return; readInput(); updateJoints(dt); V.invuln = Math.max(0, V.invuln - dt);
   const q = bodyQ(body).clone();
@@ -2065,94 +2115,34 @@ function applyVehicle(dt) {
     const lim = I * 2.6; if (tq.length() > lim) tq.setLength(lim);
     body.torque.x += tq.x; body.torque.y += tq.y; body.torque.z += tq.z;
   }
-  // ---- aerodynamic surfaces: local airflow, signed AoA, smooth stall, profile + induced drag
+  // ---- wings (stage A-E aero model: local airflow at the aerodynamic centre, signed alpha, smooth stall, CD0 + induced drag, control deflection, joint motion, wind)
   for (const w of V.wings) {
     const i = w.i; if (i.dead) continue;
-    const Qw = tmpQ2.copy(q).multiply(tmpQa.copy(i.qM).multiply(i.Q)), r = rel(i);
-    const aeroOffset = i.d.aeroOffset ? vV(i.d.aeroOffset) : null;
-    if (aeroOffset) r.add(aeroOffset.clone().applyQuaternion(Qw));
-    const wp = new CANNON.Vec3(body.position.x + r.x, body.position.y + r.y, body.position.z + r.z), vv = new CANNON.Vec3();
-    body.getVelocityAtWorldPoint(wp, vv);
-
-    // Add velocity generated by every hinge/servo/piston in this block's joint chain.
-    // Joint axes and pivots are transformed through their parent joints before use.
-    if (i.chain.length) {
-      const vJoint = new V3(), localPoint = i.relC.clone();
-      if (aeroOffset) localPoint.add(aeroOffset.clone().applyQuaternion(tmpQa.copy(i.qM).multiply(i.Q)));
-      for (const ce of i.chain) {
-        const j = ce.j.jt, rate = (j.rate || 0) * ce.s; if (Math.abs(rate) < 1e-7) continue;
-        const parentM = new M4();
-        for (const pc of ce.j.chain) parentM.multiply(pc.s > 0 ? pc.j.jt.M : pc.j.jt.Mn);
-        const axis = j.axis.clone().transformDirection(parentM), pivot = j.pivot.clone().applyMatrix4(parentM);
-        if (j.type === 'piston') vJoint.addScaledVector(axis, rate);
-        else vJoint.add(axis.cross(localPoint.clone().sub(pivot)).multiplyScalar(rate));
-      }
-      vJoint.applyQuaternion(q); vv.x += vJoint.x; vv.y += vJoint.y; vv.z += vJoint.z;
-    }
-
-    // Keep translational momentum authoritative. Rotation and moving joints still
-    // affect local airflow, but cap and smooth that secondary component so tiny
-    // high-frequency body/hinge twitches cannot create enormous drag impulses.
-    const translational = new V3(body.velocity.x, body.velocity.y, body.velocity.z).sub(V.aeroWind);
-    const baseSpeed = translational.length();
-    const rotational = new V3(vv.x - body.velocity.x, vv.y - body.velocity.y, vv.z - body.velocity.z);
-    const rotLimit = Math.max(2.5, baseSpeed * .35);
-    const rotLen = rotational.length();
-    if (rotLen > rotLimit) rotational.multiplyScalar(rotLimit / rotLen);
-    const rotBlend = 1 - Math.exp(-dt * 18);
-    if (!w.aeroRotReady) { w.aeroRotVel.copy(rotational); w.aeroRotReady = true; }
-    else w.aeroRotVel.lerp(rotational, rotBlend);
-    const vRel = translational.clone().add(w.aeroRotVel), speedSq = vRel.lengthSq();
-    if (speedSq < .04) { w.lastAero = { speed: Math.sqrt(speedSq), alpha: 0, cl: 0, cd: 0, lift: 0, drag: 0 }; continue; }
-    const speed = Math.sqrt(speedSq), flowDir = vRel.clone().multiplyScalar(1 / speed);
-    const nLocal = w.nIdx === 0 ? new V3(1, 0, 0) : new V3(0, 1, 0);
-    const nWorld = nLocal.clone().applyQuaternion(Qw).normalize();
-    const vLocal = vRel.clone().applyQuaternion(Qw.clone().invert());
-    const normalSpeed = w.nIdx === 0 ? vLocal.x : vLocal.y;
-    // Local +Z points aft on the wing; forward flight is therefore negative Z.
-    // Keeping chord speed signed makes reversed flight invert the lift response.
-    const chordSpeed = -vLocal.z;
-    let alpha = Math.atan2(-normalSpeed, chordSpeed);
-    if (alpha > Math.PI / 2) alpha -= Math.PI;
-    else if (alpha < -Math.PI / 2) alpha += Math.PI;
-
-    let control = axisVal(w.p.axis) * (w.p.invert ? -1 : 1) * ((w.p.gain == null ? 100 : w.p.gain) / 100);
-    if (w.p.axis === 'roll') control *= w.side > 0 ? -1 : 1;
-    const controlDeflection = clamp(control, -1.5, 1.5) * .28;
-    const camberIncidence = ((w.p.camber || 0) / 100) * .107;
-    const alphaEff = clamp(alpha + camberIncidence + controlDeflection, -1.45, 1.45);
-
-    const clLinear = clamp(4.2 * alphaEff, -1.5, 1.5);
-    const stallStart = 17 * Math.PI / 180, stallEnd = 32 * Math.PI / 180;
-    const stallX = clamp((Math.abs(alphaEff) - stallStart) / (stallEnd - stallStart), 0, 1);
-    const stallBlend = stallX * stallX * (3 - 2 * stallX);
-    const clPost = Math.sign(alphaEff) * .9 * Math.sin(2 * Math.min(Math.abs(alphaEff), Math.PI / 2));
-    const cl = clLinear + (clPost - clLinear) * stallBlend;
-
-    // Standard coefficient split: profile drag plus induced drag from lift.
-    const rho = .82; // Game-scale air density; lower than the previous over-aggressive force scale.
-    const qDyn = .5 * rho * speedSq;
-    const e = .88, cd0 = .012;
-    const cdInduced = (cl * cl) / (Math.PI * e * w.aspect);
-    const cdControl = .018 * controlDeflection * controlDeflection;
-    const cdStall = .32 * stallBlend * stallBlend;
-    const cd = cd0 + cdInduced + cdControl + cdStall;
-    const liftMag = qDyn * w.area * cl;
-    const dragMag = qDyn * w.area * cd;
-
-    // Lift is the wing normal projected perpendicular to the actual airflow.
-    const liftDir = nWorld.addScaledVector(flowDir, -nWorld.dot(flowDir));
-    const liftLenSq = liftDir.lengthSq();
-    const force = flowDir.clone().multiplyScalar(-dragMag);
-    if (liftLenSq > 1e-8) force.add(liftDir.multiplyScalar(liftMag / Math.sqrt(liftLenSq)));
-    // A short aerodynamic response time prevents one-frame angular/solver spikes
-    // from becoming visible impulses while keeping normal control response crisp.
-    const forceBlend = 1 - Math.exp(-dt * 24);
-    if (!w.aeroForceReady) { w.aeroForce.copy(force); w.aeroForceReady = true; }
-    else w.aeroForce.lerp(force, forceBlend);
-    push(w.aeroForce, r);
-    w.lastAero = { speed, alpha: alphaEff, cl, cd, lift: Math.abs(liftMag), drag: dragMag, stall: stallBlend };
+    const qBlk = i.qM.clone().multiply(i.Q), Qw = q.clone().multiply(qBlk);
+    const rb = i.relC.clone().add(w.ac.clone().applyQuaternion(qBlk));              // aerodynamic centre, vehicle-local (relative to CoM)
+    const r = rb.clone().applyQuaternion(q);                                        // ...and in world orientation
+    const wp = new CANNON.Vec3(body.position.x + r.x, body.position.y + r.y, body.position.z + r.z), vv = new CANNON.Vec3(); body.getVelocityAtWorldPoint(wp, vv);
+    const vs = new V3();                                                            // surface velocity added by hinge / servo / piston chains
+    if (i.chain.length) { for (const ce of i.chain) { const j = ce.j.jt, rate = (j.rate || 0) * ce.s; if (!rate) continue; if (j.type === 'piston') vs.addScaledVector(j.axis, rate); else vs.add(j.axis.clone().cross(rb.clone().sub(j.pivot)).multiplyScalar(rate)); } vs.applyQuaternion(q); }
+    const vRel = new V3(vv.x + vs.x - AERO.wind.x, vv.y + vs.y - AERO.wind.y, vv.z + vs.z - AERO.wind.z);   // surface velocity through the air
+    const Vt = vRel.length(); if (!isFinite(Vt)) continue;
+    const fade = aeroSmooth(AERO.minAirspeed, AERO.fullAirspeed, Vt); if (fade <= 0) { w.dbg = null; continue; }
+    let ctl = axisVal(w.p.axis) * (w.p.invert ? -1 : 1) * (w.p.gain / 100); if (w.p.axis === 'roll') ctl *= w.side > 0 ? -1 : 1;
+    const vl = vRel.clone().applyQuaternion(Qw.clone().invert());
+    const co = aeroSolve(w, vl, ctl);
+    const qd = .5 * AERO.rho * Vt * Vt, S = w.area * AERO.areaScale, vh = vRel.clone().multiplyScalar(1 / Vt);
+    const nW = new V3(w.nIdx === 0 ? 1 : 0, w.nIdx === 1 ? 1 : 0, 0).applyQuaternion(Qw);
+    const ln = nW.clone().addScaledVector(vh, -nW.dot(vh)), lnLen = ln.length();      // surface normal projected perpendicular to the airflow
+    const liftFade = aeroSmooth(.02, .2, lnLen);
+    const Lm = qd * S * co.cl * liftFade * fade, Dm = qd * S * co.cd * fade;
+    const f = lnLen > 1e-6 ? ln.multiplyScalar(Lm / lnLen) : new V3();
+    const lift = f.clone(); f.addScaledVector(vh, -Dm);
+    if (!isFinite(f.x + f.y + f.z)) continue;
+    const guard = V.M * G * AERO.guard; if (f.length() > guard) { f.setLength(guard); if (!w.warned) { w.warned = true; console.warn('Trailsmith aero: emergency force guard hit (check wing area/coefficients)'); } }
+    push(f, r);
+    if (AERO.debug) w.dbg = { V: Vt, alpha: co.alpha, cl: co.cl, cd: co.cd, L: Lm, D: Dm, lift, drag: vh.clone().multiplyScalar(-Dm), pos: new V3(body.position.x + r.x, body.position.y + r.y, body.position.z + r.z) };
   }
+  if (AERO.debug) aeroDebugDraw(V); else if (aeroDbg.on) aeroDebugHide();
   // ---- parachutes
   for (const c of V.chutes) {
     const i = c.i; if (i.dead) continue; const on = axisVal(c.p.axis) > .5; c.open = clamp(c.open + (on ? 1 : -2) * dt * 2, 0, 1);
@@ -2653,50 +2643,71 @@ function openSlots() {
     rowFor('Autosave', 'auto', false); for (let i = 1; i <= SLOT_COUNT; i++) rowFor('Slot ' + i, 'slot' + i, true);
   }, [['Close', null]]);
 }
-const encode = data => {
-  const bytes = new TextEncoder().encode(JSON.stringify(data)); let binary = '';
-  // Chunk the conversion to avoid argument limits on larger builds.
-  for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-  return 'TS1:' + btoa(binary);
-};
-const decode = input => {
-  let s = String(input || '').trim();
-  s = s.replace(/^```(?:text|txt|json)?\s*/i, '').replace(/\s*```$/, '').trim();
-  if (s.startsWith('{') || s.startsWith('[')) {
-    const raw = JSON.parse(s);
-    if (!Array.isArray(raw) && (!raw || !Array.isArray(raw.b))) throw new Error('not a vehicle');
-    return raw;
+/*CODEC-START*/
+// Build codes (TS2): the COMPLETE build (every block with id, position, rotation, colour and all properties, plus controls and name),
+// JSON -> deflate -> base64url, with a CRC32. Export self-verifies by decoding its own code; import accepts TS2, legacy TS1 and raw JSON,
+// ignores whitespace / line breaks / zero-width characters / surrounding text, and gives a specific reason when a code is cut off.
+const crc32 = u8 => { if (!crc32.t) { crc32.t = []; for (let n = 0, c; n < 256; n++) { c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; crc32.t[n] = c >>> 0; } } let c = -1; for (let i = 0; i < u8.length; i++) c = crc32.t[(c ^ u8[i]) & 255] ^ (c >>> 8); return ((c ^ -1) >>> 0).toString(16).padStart(8, '0'); };
+const b64uEnc = u8 => { let t = ''; for (let i = 0; i < u8.length; i += 0x8000) t += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(t).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); };
+const b64uDec = str => { let t = str.replace(/-/g, '+').replace(/_/g, '/').replace(/[^A-Za-z0-9+\/]/g, ''); if (t.length % 4 === 1) throw new Error('truncated'); while (t.length % 4) t += '='; const bin = atob(t), u8 = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i); return u8; };
+const codecPipe = async (u8, Ctor, fmt) => { const st = new Ctor(fmt), w = st.writable.getWriter(); w.write(u8).catch(() => {}); w.close().catch(() => {}); return new Uint8Array(await new Response(st.readable).arrayBuffer()); };
+const codecInfo = { crcOk: null };
+async function decodeCode(text) {
+  let t = String(text || '').replace(/[\u200B-\u200D\u2060\uFEFF]/g, '').trim();
+  if (!t) throw new Error('Paste a vehicle code first');
+  if (t[0] === '{' || t[0] === '[') { try { return JSON.parse(t); } catch (e) { throw new Error('That data is cut off - copy all of it'); } }
+  t = t.replace(/\s+/g, '');
+  const m2 = /TS2([zr]):/i.exec(t), m1 = /TS1:/i.exec(t), m = m2 || m1;
+  if (!m) throw new Error('That does not look like a Trailsmith code (it should start with TS2)');
+  const rest = t.slice(m.index + m[0].length), body = /^[A-Za-z0-9+\/_\-=]*/.exec(rest)[0], crcM = /^\.([0-9a-f]{8})/i.exec(rest.slice(body.length));
+  let bytes; try { bytes = b64uDec(body); } catch (e) { throw new Error('The code is cut off - copy the whole code and try again'); }
+  if (m2 && m2[1].toLowerCase() === 'z') {
+    if (typeof DecompressionStream !== 'function') throw new Error('This browser cannot read compressed codes - update it or use a newer one');
+    try { bytes = await codecPipe(bytes, DecompressionStream, 'deflate-raw'); } catch (e) { throw new Error('The code is cut off or damaged - copy the whole code and try again'); }
   }
-  s = s.replace(/^TS1:/i, '').replace(/[\r\n\t ]+/g, '');
-  const binary = atob(s), bytes = new Uint8Array(binary.length);
-  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
-  const data = JSON.parse(new TextDecoder().decode(bytes));
-  if (!Array.isArray(data) && (!data || !Array.isArray(data.b))) throw new Error('not a vehicle');
+  let data; try { data = JSON.parse(new TextDecoder().decode(bytes)); } catch (e) { throw new Error('The code is cut off or damaged - copy the whole code and try again'); }
+  codecInfo.crcOk = m2 && crcM ? crc32(bytes) === crcM[1].toLowerCase() : null;
   return data;
-};
-function copyExportText(ta) {
-  ta.focus(); ta.select();
-  if (typeof ta.setSelectionRange === 'function') ta.setSelectionRange(0, ta.value.length);
-  const fallback = () => {
-    try { const ok = document.execCommand && document.execCommand('copy'); say(ok ? 'Copied' : 'Select the code and copy it manually'); }
-    catch (_) { say('Select the code and copy it manually'); }
-  };
-  if (navigator.clipboard && navigator.clipboard.writeText) {
-    navigator.clipboard.writeText(ta.value).then(() => say('Copied')).catch(fallback);
-  } else fallback();
 }
+async function encodeCode(data) {
+  const raw = new TextEncoder().encode(JSON.stringify(data)), crc = crc32(raw), want = JSON.stringify(data), modes = typeof CompressionStream === 'function' ? ['z', 'r'] : ['r'];
+  for (const mode of modes) {
+    try {
+      const code = 'TS2' + mode + ':' + b64uEnc(mode === 'z' ? await codecPipe(raw, CompressionStream, 'deflate-raw') : raw) + '.' + crc;
+      if (JSON.stringify(await decodeCode(code)) === want) return code;   // only hand out a code that provably decodes back to the same build
+    } catch (e) {}
+  }
+  throw new Error('Could not encode this build');
+}
+/*CODEC-END*/
+const downloadText = (name, text) => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type: 'text/plain' })); a.download = name; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500); };
 function openExport() {
   showDialog('Export vehicle code', b => {
-    b.appendChild(el('div', '', 'Copy this code to share your vehicle. Anyone can paste it into File > Import code.'));
-    const ta = el('textarea'); ta.rows = 8; ta.readOnly = true; ta.value = encode(serializeAll()); b.appendChild(ta);
-    const c = el('button', 'btn', 'Copy to clipboard'); c.type = 'button'; c.style.marginTop = '6px'; c.onclick = () => copyExportText(ta); b.appendChild(c);
-    ta.addEventListener('click', () => { ta.focus(); ta.select(); });
+    b.appendChild(el('div', '', 'Copy this code to share your vehicle. It holds the whole build (blocks, colours, settings, controls). Anyone can paste it into File > Import code. If a chat app might cut it off, use Download file instead.'));
+    const ta = el('textarea'); ta.rows = 8; ta.readOnly = true; ta.value = 'Encoding...'; b.appendChild(ta);
+    const info = el('div', '', ''); info.style.cssText = 'font-size:11px;margin-top:4px'; b.appendChild(info);
+    const row = el('div'); row.style.cssText = 'margin-top:6px;display:flex;gap:6px;flex-wrap:wrap'; b.appendChild(row);
+    const c = el('button', 'btn', 'Copy to clipboard'); c.type = 'button'; c.onclick = () => { ta.select(); ta.setSelectionRange(0, ta.value.length); const done = () => say('Copied'); try { navigator.clipboard.writeText(ta.value).then(done, () => { document.execCommand && document.execCommand('copy'); done(); }); } catch (_) { document.execCommand && document.execCommand('copy'); done(); } };
+    const dl = el('button', 'btn', 'Download file'); dl.type = 'button'; dl.onclick = () => downloadText((S.name || 'vehicle').replace(/[^\w\- ]+/g, '').trim().replace(/\s+/g, '_') + '.trailsmith.txt', ta.value);
+    c.disabled = dl.disabled = true; row.appendChild(c); row.appendChild(dl);
+    encodeCode(serializeAll()).then(code => { ta.value = code; info.textContent = S.blocks.size + ' blocks, ' + code.length + ' characters, verified'; c.disabled = dl.disabled = false; }, e => { ta.value = ''; info.textContent = e.message; });
   }, [['Close', null]]);
+}
+async function runImport(text) {
+  try {
+    const data = await decodeCode(text), snap = serializeAll(); pushUndo();
+    let n; try { n = importAll(data); if (!n && importStats.total) throw new Error('None of the blocks in that code could be placed'); } catch (e) { importAll(snap); throw e; }
+    changed(); const d = importStats.dropped;
+    say('Imported ' + n + ' blocks' + (d ? ' (' + d + ' could not be placed)' : '') + (codecInfo.crcOk === false ? ' - checksum differed, check the build' : '')); closeDialog();
+  } catch (e) { say(e && e.message ? e.message : 'That code is not a valid vehicle'); }
 }
 function openImport() {
   let ta;
-  showDialog('Import vehicle code', b => { b.appendChild(el('div', '', 'Paste a vehicle code below. You can paste TS1 codes or raw exported JSON.')); ta = el('textarea'); ta.rows = 8; ta.placeholder = 'TS1:...'; b.appendChild(ta); },
-    [['Import', () => { try { const data = decode(ta.value); pushUndo(); const n = importAll(data); changed(); say('Imported ' + n + ' blocks'); } catch (e) { say('Import failed: invalid code or no valid blocks'); return false; } }], ['Cancel', null]]);
+  showDialog('Import vehicle code', b => {
+    b.appendChild(el('div', '', 'Paste a vehicle code below, or load a downloaded code file.')); ta = el('textarea'); ta.rows = 8; b.appendChild(ta);
+    const f = el('input'); f.type = 'file'; f.accept = '.txt,.json,.trailsmith,text/plain,application/json'; f.style.marginTop = '6px';
+    f.onchange = () => { const file = f.files && f.files[0]; if (!file) return; const r = new FileReader(); r.onload = () => { ta.value = String(r.result || ''); say('File loaded - press Import'); }; r.readAsText(file); }; b.appendChild(f);
+  }, [['Import', () => { runImport(ta.value); return false; }], ['Cancel', null]]);
 }
 
 /* ---- config window / multi-selection editor (only available in Config tool) ---- */
