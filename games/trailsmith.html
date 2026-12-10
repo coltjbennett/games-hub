@@ -1035,17 +1035,33 @@ const inRidgeZone = (x, z) => RIDGES.some(R => Math.abs(x - R.cx) < R.len + 25 &
   });
 })();
 function roadAt(x, z) {
-  const l = segGrid.get(Math.floor(x / SEG) + ',' + Math.floor(z / SEG)); if (!l) return null; let bd = 1e9, by = 0, bk = 0;
+  const l = segGrid.get(Math.floor(x / SEG) + ',' + Math.floor(z / SEG)); if (!l) return null; let bd = 1e9, by = 0, bk = 0, bh = 0;
   for (const [R, i] of l) {
     const a = R.P[i], b = R.P[(i + 1) % R.m], dx = b.x - a.x, dz = b.z - a.z, L2 = dx * dx + dz * dz || 1; let t = ((x - a.x) * dx + (z - a.z) * dz) / L2; t = t < 0 ? 0 : t > 1 ? 1 : t;
     const px = a.x + dx * t, pz = a.z + dz * t, d = Math.hypot(x - px, z - pz);
-    if (d < bd) { bd = d; by = lerp(R.y[i], R.y[(i + 1) % R.m], t); bk = R.kind[i] === 1 && R.kind[(i + 1) % R.m] === 1 ? 1 : (R.kind[i] === 2 || R.kind[(i + 1) % R.m] === 2) ? 2 : 0; }
+    if (d < bd) { bd = d; bh = R.half; by = lerp(R.y[i], R.y[(i + 1) % R.m], t); bk = R.kind[i] === 1 && R.kind[(i + 1) % R.m] === 1 ? 1 : (R.kind[i] === 2 || R.kind[(i + 1) % R.m] === 2) ? 2 : 0; }
   }
-  return bd < 36 ? { d: bd, y: by, kind: bk } : null;
+  return bd < 36 ? { d: bd, y: by, kind: bk, half: bh } : null;
+}
+// nearest point of EACH road around (x,z): lets the terrain respect every road at junctions, not just the closest one
+function roadsNear(x, z) {
+  const l = segGrid.get(Math.floor(x / SEG) + ',' + Math.floor(z / SEG)); if (!l) return []; const best = new Map();
+  for (const [R, i] of l) {
+    const a = R.P[i], b = R.P[(i + 1) % R.m], dx = b.x - a.x, dz = b.z - a.z, L2 = dx * dx + dz * dz || 1; let t = ((x - a.x) * dx + (z - a.z) * dz) / L2; t = t < 0 ? 0 : t > 1 ? 1 : t;
+    const d = Math.hypot(x - (a.x + dx * t), z - (a.z + dz * t)), o = best.get(R);
+    if (!o || d < o.d) best.set(R, { R, d, y: lerp(R.y[i], R.y[(i + 1) % R.m], t), kind: R.kind[i] === 1 && R.kind[(i + 1) % R.m] === 1 ? 1 : (R.kind[i] === 2 || R.kind[(i + 1) % R.m] === 2) ? 2 : 0 });
+  }
+  return [...best.values()];
+}
+// is another road (at a similar height) running through/next to this point? used to open bridge walls where roads meet
+function roadMeet(R0, x, z, y, extra) {
+  for (const O of ROADS) { if (O === R0) continue; const d = O.half + extra, d2 = d * d; for (let j = 0; j < O.m; j++) { const dx = O.P[j].x - x, dz = O.P[j].z - z; if (dx * dx + dz * dz < d2 && Math.abs(O.y[j] - y) < 6) return true; } }
+  return false;
 }
 function terrainH(x, z) {
   let h = baseFull(x, z); const r = roadAt(x, z);
   if (r && r.kind !== 1) { const core = r.kind === 2 ? 12.5 : 13, fall = r.kind === 2 ? 10 : 20, w = smooth(core + fall, core, r.d); h = h * (1 - w) + (r.y - .05) * w; }
+  if (r && r.d < 32) for (const o of roadsNear(x, z)) { if (o.d < o.R.half + 4) { const cap = o.kind === 1 ? o.y - 1.2 : o.y - .08; if (h > cap) h = cap; } }
   for (const R of RIDGES) { const dx = x - R.cx, dz = z - R.cz; const cw = smooth(R.w + 4, R.w - .5, Math.abs(dz)) * (1 - smooth(R.len - 6, R.len + 10, Math.abs(dx))); h *= 1 - cw; }
   return h;
 }
@@ -1114,7 +1130,19 @@ const concreteTex = noiseTex('#8d939c', 70, 1400), hazardMat = matFor('#d9a21b')
 const concreteMat = new THREE.MeshLambertMaterial({ map: concreteTex }), rockMat = new THREE.MeshLambertMaterial({ map: rockTex, color: 0xb5ada0 });
 function regStatic(body, mesh, x, y, z, r) { body.collisionFilterGroup = GR; body.shapes.forEach(sh => { if (!sh.material) sh.material = mGround; }); STAT.push({ b: body, m: mesh, x, y, z, r, on: false, vis: true }); if (mesh) mesh.visible = false; }
 function addCollider(cx, cy, cz, hx, hy, hz, q) { const b = new CANNON.Body({ type: CANNON.Body.STATIC, material: mGround }); b.addShape(new CANNON.Box(new CANNON.Vec3(hx, hy, hz))); b.position.set(cx, cy, cz); if (q) b.quaternion.set(q.x, q.y, q.z, q.w); b.aabbNeedsUpdate = true; b.updateAABB(); regStatic(b, null, cx, cy, cz, Math.hypot(hx, hy, hz)); return b; }
+let ROAD_CLEAR = false;   // set true once roads/bridges/tunnels are built: from then on nothing solid may sit in a road
+function boxBlocksRoad(cx, cy, cz, hx, hy, hz, q) {
+  const rad = Math.hypot(hx, hz); if (!roadAt(cx, cz) && rad < 24) return false;
+  const ax = new THREE.Vector3(1, 0, 0), az = new THREE.Vector3(0, 0, 1); if (q) { ax.applyQuaternion(q); az.applyQuaternion(q); }
+  const nx = clamp(Math.ceil(hx), 1, 24), nz = clamp(Math.ceil(hz), 1, 24);
+  for (let a = 0; a <= nx; a++) for (let b = 0; b <= nz; b++) {
+    const sx = (-1 + 2 * a / nx) * hx, sz = (-1 + 2 * b / nz) * hz, x = cx + ax.x * sx + az.x * sz, z = cz + ax.z * sx + az.z * sz, rd = roadAt(x, z);
+    if (!rd || rd.d >= rd.half + .7) continue; if (cy - hy > rd.y + 5.5 || cy + hy < rd.y - .8) continue; return true;
+  }
+  return false;
+}
 function addStaticBox(cx, cy, cz, hx, hy, hz, q, mat) {
+  if (ROAD_CLEAR && boxBlocksRoad(cx, cy, cz, hx, hy, hz, q)) { const ghost = new CANNON.Body({ type: CANNON.Body.STATIC }); ghost.addShape(new CANNON.Box(new CANNON.Vec3(hx, hy, hz))); return ghost; }   // detached stand-in, so callers that tweak the returned body still work
   const b = new CANNON.Body({ type: CANNON.Body.STATIC, material: mGround }); b.addShape(new CANNON.Box(new CANNON.Vec3(hx, hy, hz)));
   b.position.set(cx, cy, cz); if (q) b.quaternion.set(q.x, q.y, q.z, q.w); b.aabbNeedsUpdate = true; b.updateAABB();
   const m = new THREE.Mesh(boxGeo(hx * 2, hy * 2, hz * 2), mat || concreteMat); m.position.set(cx, cy, cz); if (q) m.quaternion.copy(q); m.castShadow = m.receiveShadow = true; trackGroup.add(m);
@@ -1204,7 +1232,7 @@ function basisQ(f, up) { const u = up.clone().sub(f.clone().multiplyScalar(up.do
         const f = new THREE.Vector3(Bp.x - A.x, yb - ya, Bp.z - A.z), L = f.length(); f.normalize(); const { q, x, u } = basisQ(f, up);
         if (kd === 1) {
           addStaticBox(mid.x - u.x * .5, mid.y - u.y * .5, mid.z - u.z * .5, R.half + .9, .5, L / 2 + .2, q);
-          for (const sd of [-1, 1]) addStaticBox(mid.x + x.x * sd * (R.half + .8) + u.x * .6, mid.y + u.y * .6, mid.z + x.z * sd * (R.half + .8) + u.z * .6, .2, .65, L / 2 + .1, q, hazardMat);
+          for (const sd of [-1, 1]) { const wx = mid.x + x.x * sd * (R.half + .8), wz = mid.z + x.z * sd * (R.half + .8); if (roadMeet(R, wx, wz, mid.y, L / 2 + 1.5)) continue; addStaticBox(wx, mid.y + u.y * .6, wz, .2, .65, L / 2 + .1, q, hazardMat); }
           if ((s - i) % 6 === 0) { const gy = terrainH(mid.x, mid.z), hgt = mid.y - 1.2 - gy; if (hgt > .6 && !otherNear(R, mid.x, mid.z, 16)) addStaticBox(mid.x, gy + hgt / 2, mid.z, 1.5, hgt / 2, 1.5, null); }
         } else {
           addStaticBox(mid.x + u.x * 16, mid.y + u.y * 16, mid.z + u.z * 16, TUN_W + 7.5, 1.6, L / 2 + .9, q, rockMat);
@@ -1245,6 +1273,7 @@ function basisQ(f, up) { const u = up.clone().sub(f.clone().multiplyScalar(up.do
       trackGroup.add(cr);
     }
   });
+  ROAD_CLEAR = true;
 })();
 
 /* ==========================================================================
@@ -1255,7 +1284,7 @@ let scenMeshes = {};
 (function scatterScenery() {
   loadStep('Planting forests...', 14);
   let sd = 99; const r = () => (sd = (sd * 16807) % 2147483647) / 2147483647;
-  const bushes = [], excl = FLATS.map(f => [f.x, f.z, Math.max(f.rx, f.rz) + 12]);
+  const bushes = [], grass = [], tall = [], flowers = [], shrubs = [], barrels = [], GMAX = coarse ? 7000 : 20000, excl = FLATS.map(f => [f.x, f.z, Math.max(f.rx, f.rz) + 12]);
   const nearLake = (x, z) => { let m = 1e9; for (const L of LAKES) m = Math.min(m, Math.hypot(x - L.x, z - L.z) - L.r); return m; };
   for (let x = -WS + 24; x < WS - 24; x += 12) for (let z = -WS + 24; z < WS - 24; z += 12) {
     const px = x + (r() - .5) * 9, pz = z + (r() - .5) * 9, R = Math.hypot(px, pz); if (R > 1370) continue;
@@ -1265,15 +1294,24 @@ let scenMeshes = {};
     const h = terrainH(px, pz); if (h < -.3) continue;
     const e = 2, sl = Math.hypot(terrainH(px + e, pz) - terrainH(px - e, pz), terrainH(px, pz + e) - terrainH(px, pz - e)) / (2 * e);
     const B = biomeW(px, pz), q = fbm(px * .012 + 20, pz * .012 - 8, 3), u = r(), nl = nearLake(px, pz);
-    let kind = null, sc = .8 + r() * 1.1;
+    let kind = null, sc = .8 + r() * 1.1, plain = false;
     if (sl > .8) { if (u < .25 && rockList.length < 2400) rockList.push([px, h, pz, .9 + r() * 3, r() * 6.28]); continue; }
     if (B.vol > .45) { if (u < .06) rockList.push([px, h, pz, .6 + r() * 2.4, r() * 6.28]); else if (u < .07) kind = 'dead'; }
-    else if (B.arid > .55) { if (nl < 32 && h < 6 && u < .5) kind = 'palm'; else if (B.canyon < .5 && u < .035) kind = 'cactus'; else if (u < .045 && rockList.length < 2400) rockList.push([px, h, pz, .7 + r() * 2.2, r() * 6.28]); else if (B.canyon > .5 && u < .05) kind = 'dead'; }
+    else if (B.arid > .55) { if (nl < 32 && h < 6 && u < .5) kind = 'palm'; else if (B.canyon < .5) { if (u < .085) kind = 'cactus'; else if (u < .125) shrubs.push([px, h, pz, .5 + r() * .7, r()]); else if (u < .15) barrels.push([px, h, pz, .45 + r() * .55, r()]); else if (u > .955 && rockList.length < 2400) rockList.push([px, h, pz, .7 + r() * 2.2, r() * 6.28]); } else { if (u < .045 && rockList.length < 2400) rockList.push([px, h, pz, .7 + r() * 2.2, r() * 6.28]); else if (u < .05) kind = 'dead'; } }
     else if (B.cold > .5) { if (q > .4 && u < .24) kind = 'pine'; else if (u < .03) rockList.push([px, h, pz, .7 + r() * 2, r() * 6.28]); }
     else if (B.jung > .45) { if (u < .5) { kind = 'round'; sc = 1.2 + r() * 1.3; } else if (u < .58) kind = 'palm'; else if (u < .75) bushes.push([px, h, pz, .6 + r() * .9]); }
     else if (R > 1250 && h < 4 && u < .08) kind = 'palm';
     else if (q > .5) { if (u < .45) kind = u < .22 ? 'pine' : 'round'; else if (u < .55) bushes.push([px, h, pz, .5 + r() * .8]); }
-    else { if (u < .014) kind = u < .007 ? 'pine' : 'round'; else if (u < .05) bushes.push([px, h, pz, .5 + r() * .8]); else if (u < .06 && rockList.length < 2400) rockList.push([px, h, pz, .6 + r() * 2, r() * 6.28]); }
+    else { plain = true; if (u < .014) kind = u < .007 ? 'pine' : 'round'; else if (u < .05) bushes.push([px, h, pz, .5 + r() * .8]); else if (u < .06 && rockList.length < 2400) rockList.push([px, h, pz, .6 + r() * 2, r() * 6.28]); }
+    if (plain && !kind && grass.length < GMAX) {   // open grassland: grass tufts, tall grass and wildflowers (never on or beside roads)
+      const nT = 3 + ((r() * 3) | 0);
+      for (let k = 0; k < nT; k++) {
+        const gx = px + (r() - .5) * 12, gz = pz + (r() - .5) * 12; if (roadDist(gx, gz) < 9 || inRidgeZone(gx, gz) || excl.some(e => Math.hypot(gx - e[0], gz - e[1]) < e[2])) continue;
+        const gh = terrainH(gx, gz); if (gh < .2) continue; const g0 = [gx, gh, gz, .7 + r() * .9, r()]; grass.push(g0);
+        if (r() < .3) tall.push([gx + (r() - .5) * 2, gh, gz + (r() - .5) * 2, .8 + r() * .7, r()]);
+        if (r() < .12) flowers.push([gx + (r() - .5) * 3, gh, gz + (r() - .5) * 3, .7 + r() * .6, r()]);
+      }
+    }
     if (kind && trees.length < 20000) trees.push({ x: px, y: h, z: pz, s: sc, k: kind, parts: [], fallen: false, hue: r() });
   }
   const d = new THREE.Object3D(), col = new THREE.Color(), by = k => trees.filter(t => t.k === k);
@@ -1289,6 +1327,28 @@ let scenMeshes = {};
   scenMeshes.palm = mkInst(new THREE.ConeGeometry(2.8, .9, 7).translate(0, 7.6, 0), new THREE.MeshLambertMaterial({ color: 0x3f9a45 }), by('palm'), (a) => { d.position.set(a.x, a.y, a.z); d.rotation.set(0, a.hue * 6, 0); d.scale.set(a.s * 1.1, a.s * 1.1, a.s * 1.1); }, (a, i, c) => c.setHSL(.27 + a.hue * .06, .55, .32));
   scenMeshes.cactus = mkInst(new THREE.CylinderGeometry(.45, .5, 4.2, 8).translate(0, 2.1, 0), new THREE.MeshLambertMaterial({ color: 0x4d8f45, map: detailTex }), by('cactus'), (a) => { d.position.set(a.x, a.y, a.z); d.rotation.set(0, a.hue * 6, 0); d.scale.set(a.s * .9, a.s, a.s * .9); });
   mkInst(new THREE.IcosahedronGeometry(1, 1), new THREE.MeshLambertMaterial({ color: 0x3f8a3a, map: detailTex }), bushes, (a) => { d.position.set(a[0], a[1] + .3, a[2]); d.scale.set(a[3] * 1.4, a[3], a[3] * 1.4); d.rotation.set(0, 0, 0); });
+  // ---- grass tufts, tall grass, wildflowers
+  const crossGeo = (w, h, n) => { const pos = [], uv = [], nor = [], idx = []; for (let k = 0; k < n; k++) { const a = k * Math.PI / n, cx = Math.cos(a) * w / 2, cz = Math.sin(a) * w / 2, b = k * 4; pos.push(-cx, 0, -cz, cx, 0, cz, -cx, h, -cz, cx, h, cz); uv.push(0, 0, 1, 0, 0, 1, 1, 1); for (let q = 0; q < 4; q++) nor.push(0, 1, 0); idx.push(b, b + 1, b + 2, b + 1, b + 3, b + 2); }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx); return g; };
+  const bladeTex = canvasTex(64, 64, (g, w, h) => { g.clearRect(0, 0, w, h); const gr = g.createLinearGradient(0, h, 0, 0); gr.addColorStop(0, '#2d5d1f'); gr.addColorStop(1, '#a6d65f'); g.fillStyle = gr;
+    for (let i = 0; i < 13; i++) { const x = 4 + (i * 37) % 56, lean = ((i * 53) % 21 - 10) * 1.1, tip = 14 + (i * 29) % 30; g.beginPath(); g.moveTo(x - 3, h); g.quadraticCurveTo(x - 1 + lean * .3, h * .5, x + lean, h - (h - tip)); g.quadraticCurveTo(x + 1 + lean * .3, h * .5, x + 3, h); g.fill(); } });
+  const grassMat = new THREE.MeshLambertMaterial({ map: bladeTex, alphaTest: .5, side: THREE.DoubleSide });
+  const gPlace = (a) => { d.position.set(a[0], a[1], a[2]); d.rotation.set(0, a[4] * 6.28, 0); d.scale.set(a[3], a[3] * (.8 + a[4] * .5), a[3]); };
+  mkInst(crossGeo(1.5, 1.0, 3), grassMat, grass, gPlace, (a, i, c) => c.setHSL(.23 + a[4] * .08, .4, .72 + a[4] * .2));
+  mkInst(crossGeo(1.1, 2.0, 3), grassMat, tall, gPlace, (a, i, c) => c.setHSL(.17 + a[4] * .06, .45, .74 + a[4] * .16));
+  const petal = [0xffffff, 0xffe14d, 0xff7fb0, 0xb58cff, 0xff6a4d];
+  mkInst(new THREE.CylinderGeometry(.015, .02, .6, 4).translate(0, .3, 0), new THREE.MeshLambertMaterial({ color: 0x3f8a2e }), flowers, gPlace);
+  mkInst(new THREE.IcosahedronGeometry(.13, 0).translate(0, .62, 0), new THREE.MeshLambertMaterial({ color: 0xffffff }), flowers, gPlace, (a, i, c) => c.setHex(petal[Math.floor(a[4] * 5) % 5]));
+  // ---- desert: saguaro arms, barrel cacti, dry shrubs (arms belong to their cactus, so knocking it over removes them)
+  const cacMat = new THREE.MeshLambertMaterial({ color: 0x4d8f45, map: detailTex }), cactusAll = by('cactus');
+  for (const [sg, minHue] of [[1, .3], [-1, .62]]) {
+    const hs = cactusAll.filter(a => a.hue > minHue), cp = (a) => { d.position.set(a.x, a.y, a.z); d.rotation.set(0, a.hue * 6, 0); d.scale.set(a.s * .9, a.s, a.s * .9); };
+    mkInst(new THREE.CylinderGeometry(.24, .26, 1.0, 8).rotateZ(Math.PI / 2).translate(.9 * sg, 2.0, 0), cacMat, hs, cp);
+    mkInst(new THREE.CylinderGeometry(.21, .24, 1.3, 8).translate(1.35 * sg, 2.65, 0), cacMat, hs, cp);
+  }
+  mkInst(new THREE.SphereGeometry(.7, 10, 8).scale(1, .8, 1).translate(0, .5, 0), cacMat, barrels, (a) => { d.position.set(a[0], a[1], a[2]); d.rotation.set(0, a[4] * 6, 0); d.scale.setScalar(a[3]); });
+  mkInst(new THREE.IcosahedronGeometry(.17, 0).translate(0, 1.05, 0), new THREE.MeshLambertMaterial({ color: 0xff5c8a }), barrels.filter(a => a[4] > .5), (a) => { d.position.set(a[0], a[1], a[2]); d.rotation.set(0, 0, 0); d.scale.setScalar(a[3]); });
+  mkInst(new THREE.IcosahedronGeometry(1, 0), new THREE.MeshLambertMaterial({ color: 0xffffff, flatShading: true }), shrubs, (a) => { d.position.set(a[0], a[1] + .25, a[2]); d.rotation.set(a[4] * 3, a[4] * 6, 0); d.scale.set(a[3] * 1.4, a[3] * .6, a[3] * 1.4); }, (a, i, c) => c.setHSL(.1 + a[4] * .03, .35, .38 + a[4] * .12));
   const rm = new THREE.InstancedMesh(new THREE.DodecahedronGeometry(1, 0), new THREE.MeshLambertMaterial({ map: rockTex }), Math.max(1, rockList.length)); rm.count = rockList.length;
   rockList.forEach((a, i) => { d.position.set(a[0], a[1] + a[3] * .3, a[2]); d.scale.set(a[3] * 1.2, a[3] * .8, a[3]); d.rotation.set(a[4], a[4] * 2, 0); d.updateMatrix(); rm.setMatrixAt(i, d.matrix); if (a[3] >= 1) addStaticSphere(a[0], a[1] + a[3] * .25, a[2], a[3] * .92, null); });
   rm.frustumCulled = false; scenery.add(rm);
@@ -1318,7 +1378,7 @@ function updateTrees(dt) {
   const rad = clamp(vehRadius() * .85, 1.4, 5), cx = Math.floor(b.position.x / 24), cz = Math.floor(b.position.z / 24); let hits = 0;
   for (let gx = cx - 1; gx <= cx + 1; gx++) for (let gz = cz - 1; gz <= cz + 1; gz++) { const l = treeGrid.get(gx + ',' + gz); if (!l) continue;
     for (const t of l) { if (t.fallen) continue; const dx = t.x - b.position.x, dz = t.z - b.position.z, rr = rad + .5 * t.s; if (dx * dx + dz * dz > rr * rr || Math.abs(t.y - b.position.y) > rad + 5) continue; const l2 = Math.hypot(dx, dz) || 1; knockTree(t, { x: v.x / sp * .7 + dx / l2 * .3, z: v.z / sp * .7 + dz / l2 * .3 }, Math.min(sp, 30)); hits++; } }
-  if (hits) { const f = Math.max(.9, 1 - hits * .02); b.velocity.x *= f; b.velocity.z *= f; if (settings.damage && veh.invuln <= 0) { const live = veh.info.filter(i => !i.dead); if (live.length) damage(live[(Math.random() * live.length) | 0], 1.2 * hits); } }
+  if (hits) { const f = Math.max(.9, 1 - hits * .02); b.velocity.x *= f; b.velocity.z *= f; if (settings.damage && veh.invuln <= 0) { const live = veh.info.filter(i => !i.dead); if (live.length) { const blk = live[(Math.random() * live.length) | 0]; wearBlock(blk, 1.2 * hits); updateTint(blk); } } }
 }
 
 /* ==========================================================================
@@ -1330,7 +1390,7 @@ const winGlow = canvasTex(64, 64, (g) => { g.fillStyle = '#000'; g.fillRect(0, 0
 const bldMats = ['#b8c0cc', '#d9b48a', '#9fb3c8', '#c7a0a0', '#a8c4a2'].map(c => new THREE.MeshLambertMaterial({ color: c, map: winTex, emissive: 0xffffff, emissiveMap: winGlow, emissiveIntensity: 0 }));
 const bldGeoCache = new Map();
 function bldGeo(w, h, d) { const k = w + '_' + h + '_' + d; let g = bldGeoCache.get(k); if (g) return g; g = new THREE.BoxGeometry(w, h, d); const uv = g.attributes.uv, dm = [[d, h], [d, h], [w, d], [w, d], [w, h], [w, h]]; for (let f = 0; f < 6; f++) for (let v = 0; v < 4; v++) { const i = f * 4 + v; uv.setXY(i, uv.getX(i) * dm[f][0] / 8, uv.getY(i) * dm[f][1] / 8); } bldGeoCache.set(k, g); return g; }
-function building(x, z, w, h, d, mat) { const y = terrainH(x, z), b = new CANNON.Body({ type: CANNON.Body.STATIC, material: mGround }); b.addShape(new CANNON.Box(new CANNON.Vec3(w / 2, h / 2, d / 2))); b.position.set(x, y + h / 2, z); b.aabbNeedsUpdate = true; b.updateAABB(); const m = new THREE.Mesh(bldGeo(w, h, d), mat || bldMats[(Math.abs(Math.round(x * 7 + z * 13))) % 5]); m.position.copy(b.position); m.castShadow = m.receiveShadow = true; trackGroup.add(m); regStatic(b, m, x, y + h / 2, z, Math.hypot(w, h, d) / 2); }
+function building(x, z, w, h, d, mat) { const y = terrainH(x, z); if (ROAD_CLEAR && boxBlocksRoad(x, y + h / 2, z, w / 2, h / 2, d / 2, null)) return; const b = new CANNON.Body({ type: CANNON.Body.STATIC, material: mGround }); b.addShape(new CANNON.Box(new CANNON.Vec3(w / 2, h / 2, d / 2))); b.position.set(x, y + h / 2, z); b.aabbNeedsUpdate = true; b.updateAABB(); const m = new THREE.Mesh(bldGeo(w, h, d), mat || bldMats[(Math.abs(Math.round(x * 7 + z * 13))) % 5]); m.position.copy(b.position); m.castShadow = m.receiveShadow = true; trackGroup.add(m); regStatic(b, m, x, y + h / 2, z, Math.hypot(w, h, d) / 2); }
 const solid = (x, z, w, h, d, mat, yo) => { const y = terrainH(x, z) + (yo || 0); return addStaticBox(x, y + h / 2, z, w / 2, h / 2, d / 2, null, mat); };
 const windBlades = [], beams = [];
 let lavaPos = null, lavaMesh = null;
@@ -1547,7 +1607,7 @@ const CHECKPOINTS = [[0, 5, -6], [-45, 13, -50], [-45, 7, -72], [0, 4, -125], [4
     const pole = new THREE.InstancedMesh(new THREE.CylinderGeometry(.14, .2, 7.5, 6).translate(0, 3.75, 0), mm('#4a4f58'), pts.length), head = new THREE.InstancedMesh(new THREE.BoxGeometry(1.3, .3, .7).translate(0, 7.6, 0), new THREE.MeshBasicMaterial({ color: 0xffe6a0, fog: false }), pts.length), M = new THREE.Matrix4();
     pts.forEach((q, i) => { M.makeTranslation(q[0], q[1], q[2]); pole.setMatrixAt(i, M); head.setMatrixAt(i, M); }); pole.frustumCulled = head.frustumCulled = false; scenery.add(pole); scenery.add(head); }
   // ===== bridge guard rails (visual) on every bridge segment
-  { const rl = mm('#c8c8c8'); for (const R of ROADS) for (let i = 1; i < R.m - 1; i += 3) { if (R.kind[i] !== 1) continue; const a = R.P[i - 1], b = R.P[i + 1], tx = b.x - a.x, tz = b.z - a.z, l = Math.hypot(tx, tz) || 1;
+  { const rl = mm('#c8c8c8'); for (const R of ROADS) for (let i = 1; i < R.m - 1; i += 3) { if (R.kind[i] !== 1 || roadMeet(R, R.P[i].x, R.P[i].z, R.y[i], 3.5)) continue; const a = R.P[i - 1], b = R.P[i + 1], tx = b.x - a.x, tz = b.z - a.z, l = Math.hypot(tx, tz) || 1;
       for (const sd of [-1, 1]) { const m = new THREE.Mesh(boxGeo(.2, 1, 15 / 1.0 * .4), rl); m.position.set(R.P[i].x - tz / l * (R.half + .2) * sd, R.y[i] + .6, R.P[i].z + tx / l * (R.half + .2) * sd); m.rotation.y = Math.atan2(tx, tz); m.castShadow = true; scenery.add(m); } } }
 })();
 
@@ -1773,7 +1833,11 @@ const VFR = { std: .26, light: .2, heavy: .32, rubber: .9, skid: .035, glass: .1
 const VMAT = {}; for (const k in VFR) { const m = new CANNON.Material('v_' + k); VMAT[k] = m;
   world.addContactMaterial(new CANNON.ContactMaterial(m, mGround, { friction: 0, restitution: .02 })); world.addContactMaterial(new CANNON.ContactMaterial(m, mProp, { friction: 0, restitution: .1 })); world.addContactMaterial(new CANNON.ContactMaterial(m, mIce, { friction: 0, restitution: 0 })); }
 const SPRING_K = 330, SPRING_M = 3.6, TYRE_CUSH = .05;     // absolute spring rate (N/m) of a 100% strut, reference load (mass units), built-in tyre give (m)
-const DMG_MIN = 6, DMG_K = 1.2, TYRE_X = 4;                  // impulse damage: free force per hp, damage scale, tyre-bottom toughness multiplier
+const DMG_MIN = 6, DMG_K = 1.2, TYRE_X = 4;
+/* A single collision that would leave a block at 97% durability or more does nothing. Damage is held back during a contact episode; if the
+   block would drop below 97% the held damage is applied (and the rest of that episode applies directly), otherwise it is discarded when the episode ends. */
+const WEAR_FREE = .03, WEAR_EPISODE = .35;
+function wearBlock(i, dm) { if (!(dm > 0)) return; i.epT = WEAR_EPISODE; if (i.flush) { i.hp -= dm; return; } i.pend = (i.pend || 0) + dm; if ((i.hp - i.pend) / i.maxHp < 1 - WEAR_FREE) { i.hp -= i.pend; i.pend = 0; i.flush = true; } }                  // impulse damage: free force per hp, damage scale, tyre-bottom toughness multiplier
 const fmOf = i => i.d.kind === 'wheel' ? 'rubber' : (i.d.fmat || (i.b.props.material === 'light' ? 'light' : i.b.props.material === 'heavy' ? 'heavy' : 'std'));
 /* cannon-es gives every touching shape pair its own full friction force, so a car on terrain got several times mu*g*mass.
    Normalise: all friction equations between the same two bodies share one mu*g*mass budget. */
@@ -2254,12 +2318,13 @@ function onPostStep(V) {
   }
   // Friction forces above are generated independently of damage settings and invulnerability.
   if (!settings.damage || V.invuln > 0) return;
-  for (const [i, f] of force) { const fmin = DMG_MIN * i.maxHp; if (f > fmin) { i.hp -= (f - fmin) * STEP * DMG_K; updateTint(i); } }
+  for (const [i, f] of force) { const fmin = DMG_MIN * i.maxHp; if (f > fmin) { wearBlock(i, (f - fmin) * STEP * DMG_K); updateTint(i); } }
   if (V.rv) for (const wh of V.wheels) {   // tyres: the load (suspension + tread contact) is averaged over ~0.09 s so slope approaches and tiny ledges are just rolled over
     if (!wh.ok || wh.i.dead || wh.idx < 0) continue; const wi = V.rv.wheelInfos[wh.idx], L = (tforce.get(wh.i) || 0) + (wi.isInContact ? wi.suspensionForce : 0);
     wh.ff = (wh.ff || 0) + (L - (wh.ff || 0)) * Math.min(1, STEP / .09);
-    const fmin = DMG_MIN * TYRE_X * wh.i.maxHp; if (wh.ff > fmin) { const dm = (wh.ff - fmin) * STEP * DMG_K; wh.i.hp -= dm; updateTint(wh.i); if (wh.strut && !wh.strut.dead) { wh.strut.hp -= dm * .4; updateTint(wh.strut); } }
+    const fmin = DMG_MIN * TYRE_X * wh.i.maxHp; if (wh.ff > fmin) { const dm = (wh.ff - fmin) * STEP * DMG_K; wearBlock(wh.i, dm); updateTint(wh.i); if (wh.strut && !wh.strut.dead) { wearBlock(wh.strut, dm * .4); updateTint(wh.strut); } }
   }
+  for (const i of V.info) if (i.epT > 0 && (i.epT -= STEP) <= 0) { i.pend = 0; i.flush = false; }   // contact episode over
   let any = false; for (const i of V.info) if (i.hp <= 0 && !i.dead) { breakBlock(i); any = true; } if (any) cascadeBreaks(V);
 }
 function uprightVehicle() {
