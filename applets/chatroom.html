@@ -2882,41 +2882,29 @@
                             .map((opt, idx) => `[“${opt}”: (${counts[idx]})]`)
                             .join(", ");
                         content = `[Poll: ‘${title}’, [options: ${formattedOptions}]]`;
-                    } else if (m.isImage) {
-                        content = "[Image]";
-                    } else if (m.isVideo) {
-                        content = "[Video]";
-                    } else if (m.isAudio) {
-                        content = "[Voice Memo]";
-                    } else if (m.isFile) {
-                        content = `[File: ${m.fileName}]`;
                     } else {
-                        content = m.text;
+                        const parts = [];
+                        if (m.text) parts.push(m.text);
+
+                        if (Array.isArray(m.attachments) && m.attachments.length > 0) {
+                            m.attachments.forEach(att => {
+                                const name = att && (att.fileName || att.name || att.filename);
+                                parts.push(name ? `[${name}]` : "[Attachment]");
+                            });
+                        } else if (m.fileName) {
+                            parts.push(`[${m.fileName}]`);
+                        } else if (m.isImage) {
+                            parts.push("[Image]");
+                        } else if (m.isVideo) {
+                            parts.push("[Video]");
+                        } else if (m.isAudio) {
+                            parts.push("[Voice Memo]");
+                        } else if (m.isFile) {
+                            parts.push("[File]");
+                        }
+
+                        content = parts.join(" ");
                     }
-
-                    let replyTag = "";
-                    if (m.replyTo) {
-                        const replyTime = m.replyTo.timestamp ? formatCentralDateTime(m.replyTo.timestamp) : "";
-                        const replyContent = m.replyTo.isImage ? "[Image]" : m.replyTo.isVideo ? "[Video]" : m.replyTo.isAudio ? "[Voice Memo]" : m.replyTo.isFile ? "[File]" : (m.replyTo.text || "");
-                        const REPLY_PREVIEW_LENGTH = 40;
-                        const shortened = replyContent.length > REPLY_PREVIEW_LENGTH
-                            ? replyContent.slice(0, REPLY_PREVIEW_LENGTH - 1).trimEnd() + "…"
-                            : replyContent;
-                        replyTag = `[replying to: "${replyTime ? `[${replyTime}] ` : ""}${m.replyTo.author}: "${shortened}""] `;
-                    }
-
-                    let reactionTag = "";
-                    if (m.reactions && Object.keys(m.reactions).length > 0) {
-                        const reactionStr = Object.entries(m.reactions)
-                            .map(([emoji, users]) => `${emoji}*${users.length}`)
-                            .join(", ");
-                        reactionTag = ` [reactions: ${reactionStr}]`;
-                    }
-
-                    let editTag = m.edited ? " [edited]" : "";
-
-                    textData += `[${timeStr}] ${replyTag}${m.author}: "${content}"${reactionTag}${editTag}\n`;
-                }
             });
 
             const blob = new Blob([textData], { type: 'text/plain' });
