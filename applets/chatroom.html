@@ -2798,15 +2798,21 @@
                 const out = { format: 'coltonos-chatroom-export', version: 1, exportedAt: new Date().toISOString(), username: myUsername || '', activeTab: currentTab, channels: [], attachments: [], kv: [], tabs: {}, settings: {} };
                 const ids = new Set(['global']); (await dbListChannels('')).forEach(c => ids.add(c));
                 Object.keys(dmHistories).forEach(o => ids.add(`dm:${myUsername}:${o}`));
+                const referencedAttIds = new Set();
                 for (const ch of ids) {
                     const byId = new Map(); (await dbLoadChannel(ch)).forEach(r => { if (r.m && r.m.id) byId.set(r.m.id, r.m); });
                     const mem = ch === 'global' ? messageHistory : (/^dm:/.test(ch) ? dmHistories[ch.split(':').slice(2).join(':')] : null) || [];
                     mem.forEach(m => { if (m && m.id) byId.set(m.id, m); });
                     const messages = Array.from(byId.values()).sort((a, b) => (a.timestamp || 0) - (b.timestamp || 0));
                     if (!messages.length && ch !== 'global') continue;
+                    messages.forEach(m => {
+                        if (m && typeof m.text === 'string' && m.text.startsWith('att:') && !m.storageMediaOmitted) referencedAttIds.add(m.text.slice(4));
+                        if (m && Array.isArray(m.attachments) && !m.storageMediaOmitted) m.attachments.forEach(a => { if (a && ATT_ID_RE.test(a.id || '')) referencedAttIds.add(a.id); });
+                    });
                     out.channels.push({ id: ch, type: ch === 'global' ? 'global' : /^dm:/.test(ch) ? 'dm' : 'other', peer: /^dm:/.test(ch) ? ch.split(':').slice(2).join(':') : '', count: messages.length, messages: await chatEncode(messages) });
                 }
-                out.attachments = await chatEncode(await idbReq(db.transaction('atts').objectStore('atts').getAll()));
+                const allAtts = await idbReq(db.transaction('atts').objectStore('atts').getAll());
+                out.attachments = await chatEncode(allAtts.filter(a => a && referencedAttIds.has(a.id)));
                 out.kv = (await idbReq(db.transaction('kv').objectStore('kv').getAll())).filter(r => !/^(migrated:|maintenance)/.test(String(r.key)));
                 const names = Array.from(document.querySelectorAll('[id^="tab-dm-"]')).map(el => el.id.slice('tab-dm-'.length)).filter(u => isValidUsername(u));
                 let saved = []; try { saved = JSON.parse(localStorage.getItem(SAVED_DM_TABS_KEY) || '[]') || []; } catch (e) {}
@@ -8925,3 +8931,4 @@
     </script>
 </body>
 </html>
+
