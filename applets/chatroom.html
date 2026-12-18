@@ -2864,47 +2864,31 @@
                 if (m.isSystem) {
                     textData += `[${timeStr}] SYSTEM: ${m.text}\n`;
                 } else {
-                    let content = "";
-                    if (m.backupPlaceholder) {
-                        content = `[${m.backupPlaceholder}]`;
-                    } else if (m.poll) {
-                        const title = m.poll.question || "Poll";
-                        const options = Array.isArray(m.poll.options) ? m.poll.options : [];
-                        const counts = new Array(options.length).fill(0);
-                        const latestVotes = typeof xRebuildPollVotes === "function"
-                            ? xRebuildPollVotes(m.poll)
-                            : (m.poll.votes || {});
-                        Object.values(latestVotes).forEach(v => {
-                            const idx = typeof v === "number" ? v : (v && Number.isInteger(v.option) ? v.option : -1);
-                            if (idx >= 0 && idx < counts.length) counts[idx]++;
-                        });
-                        const formattedOptions = options
-                            .map((opt, idx) => `[“${opt}”: (${counts[idx]})]`)
-                            .join(", ");
-                        content = `[Poll: ‘${title}’, [options: ${formattedOptions}]]`;
-                    } else {
-                        const parts = [];
-                        if (m.text) parts.push(m.text);
+                    let content = m.backupPlaceholder ? `[${m.backupPlaceholder}]` : m.isImage ? "[Image]" : m.isVideo ? "[Video]" : m.isAudio ? "[Voice Memo]" : m.isFile ? `[File: ${m.fileName}]` : m.text;
 
-                        if (Array.isArray(m.attachments) && m.attachments.length > 0) {
-                            m.attachments.forEach(att => {
-                                const name = att && (att.fileName || att.name || att.filename);
-                                parts.push(name ? `[${name}]` : "[Attachment]");
-                            });
-                        } else if (m.fileName) {
-                            parts.push(`[${m.fileName}]`);
-                        } else if (m.isImage) {
-                            parts.push("[Image]");
-                        } else if (m.isVideo) {
-                            parts.push("[Video]");
-                        } else if (m.isAudio) {
-                            parts.push("[Voice Memo]");
-                        } else if (m.isFile) {
-                            parts.push("[File]");
-                        }
-
-                        content = parts.join(" ");
+                    let replyTag = "";
+                    if (m.replyTo) {
+                        const replyTime = m.replyTo.timestamp ? formatCentralDateTime(m.replyTo.timestamp) : "";
+                        const replyContent = m.replyTo.isImage ? "[Image]" : m.replyTo.isVideo ? "[Video]" : m.replyTo.isAudio ? "[Voice Memo]" : m.replyTo.isFile ? "[File]" : (m.replyTo.text || "");
+                        const REPLY_PREVIEW_LENGTH = 40;
+                        const shortened = replyContent.length > REPLY_PREVIEW_LENGTH
+                            ? replyContent.slice(0, REPLY_PREVIEW_LENGTH - 1).trimEnd() + "…"
+                            : replyContent;
+                        replyTag = `[replying to: "${replyTime ? `[${replyTime}] ` : ""}${m.replyTo.author}: "${shortened}""] `;
                     }
+
+                    let reactionTag = "";
+                    if (m.reactions && Object.keys(m.reactions).length > 0) {
+                        const reactionStr = Object.entries(m.reactions)
+                            .map(([emoji, users]) => `${emoji}*${users.length}`)
+                            .join(", ");
+                        reactionTag = ` [reactions: ${reactionStr}]`;
+                    }
+
+                    let editTag = m.edited ? " [edited]" : "";
+
+                    textData += `[${timeStr}] ${replyTag}${m.author}: "${content}"${reactionTag}${editTag}\n`;
+                }
             });
 
             const blob = new Blob([textData], { type: 'text/plain' });
