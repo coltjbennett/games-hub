@@ -2864,7 +2864,35 @@
                 if (m.isSystem) {
                     textData += `[${timeStr}] SYSTEM: ${m.text}\n`;
                 } else {
-                    let content = m.backupPlaceholder ? `[${m.backupPlaceholder}]` : m.isImage ? "[Image]" : m.isVideo ? "[Video]" : m.isAudio ? "[Voice Memo]" : m.isFile ? `[File: ${m.fileName}]` : m.text;
+                    let content = "";
+                    if (m.backupPlaceholder) {
+                        content = `[${m.backupPlaceholder}]`;
+                    } else if (m.poll) {
+                        const title = m.poll.question || "Poll";
+                        const options = Array.isArray(m.poll.options) ? m.poll.options : [];
+                        const counts = new Array(options.length).fill(0);
+                        const latestVotes = typeof xRebuildPollVotes === "function"
+                            ? xRebuildPollVotes(m.poll)
+                            : (m.poll.votes || {});
+                        Object.values(latestVotes).forEach(v => {
+                            const idx = typeof v === "number" ? v : (v && Number.isInteger(v.option) ? v.option : -1);
+                            if (idx >= 0 && idx < counts.length) counts[idx]++;
+                        });
+                        const formattedOptions = options
+                            .map((opt, idx) => `[“${opt}”: (${counts[idx]})]`)
+                            .join(", ");
+                        content = `[Poll: ‘${title}’, [options: ${formattedOptions}]]`;
+                    } else if (m.isImage) {
+                        content = "[Image]";
+                    } else if (m.isVideo) {
+                        content = "[Video]";
+                    } else if (m.isAudio) {
+                        content = "[Voice Memo]";
+                    } else if (m.isFile) {
+                        content = `[File: ${m.fileName}]`;
+                    } else {
+                        content = m.text;
+                    }
 
                     let replyTag = "";
                     if (m.replyTo) {
