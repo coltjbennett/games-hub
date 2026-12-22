@@ -105,6 +105,8 @@ const CORE = [
   "./games/classics/pinball.html",
   "./images/pinball.png",
   "./games/classics/wordle.html",
+  "./games/classics/spaceflight.html",
+  "./images/spaceflight.jpg",
   "./images/classics/wordle.png",
   "./games/classics/2048.html",
   "./images/classics/2048.png",
