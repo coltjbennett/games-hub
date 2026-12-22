@@ -290,8 +290,7 @@ const classics = [
     url: 'games/classics/spaceflight.html',
     image: 'images/spaceflight.jpg',
     alt: 'Spaceflight Simulator',
-    'desktop-feature': true,
-    'desktop-enabled': true
+    'desktop-feature': false
   },
   {
     title: "Wordle",
