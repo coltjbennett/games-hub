@@ -1,15 +1,15 @@
 // data.js
 
 const siteData = {
-  version: "v4.7.1",
+  version: "v4.7.2",
   author: "COLTON BENNETT",
   location: "Waukesha, WI",
   heroTitle: "Project Launcher",
   heroCopy: "<strong>Welcome to my catalog!</strong> These are the projects I have been building lately.",
   heroNote: "These are all made by me over the last year, and I do hope you enjoy!<br>Please excuse any bugs you find; I am still ironing things out.",
   marqueeText: "★★★ WELCOME TO COLTON'S PROJECT LAUNCHER ★★★ &nbsp;|&nbsp; BEST VIEWED IN 1024x768 &nbsp;|&nbsp; NETSCAPE NAVIGATOR 4.0 RECOMMENDED &nbsp;|&nbsp; ★★★ SIGN MY GUESTBOOK ★★★",
-  footerCopyright: "© 2026 Colton Bennett",
-  footerLastUpdated: "November 19, 2026"
+  footerCopyright: "© 2027 Colton Bennett",
+  footerLastUpdated: "December 22, 2026"
 };
 
 const announcements = [
