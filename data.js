@@ -286,6 +286,14 @@ const classics = [
     "desktop-enabled": true
   },
   {
+    title: 'Spaceflight Simulator',
+    url: 'games/classics/spaceflight.html',
+    image: 'images/spaceflight.jpg',
+    alt: 'Spaceflight Simulator',
+    'desktop-feature': true,
+    'desktop-enabled': true
+  },
+  {
     title: "Wordle",
     url: "games/classics/wordle.html",
     image: "images/classics/wordle.png",
